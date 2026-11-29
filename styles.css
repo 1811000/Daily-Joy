@@ -132,7 +132,8 @@ html[data-theme="dark"] .logo { color: #b05cc0; }
 .day .dn { font-size: 18px; font-weight: 800; }
 .day .dot { position: absolute; bottom: 6px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .9; }
 .day .dot.done { background: #b9ffcf; }
-.day.today:not(.sel) { background: rgba(255,255,255,.16); }
+.day.today:not(.sel) { background: rgba(255,255,255,.34); box-shadow: inset 0 0 0 2px rgba(255,255,255,.85); }
+.day.today:not(.sel) .dw { opacity: 1; }
 .day.sel { background: #fff; color: #ff6384; box-shadow: 0 6px 16px rgba(0,0,0,.14); }
 html[data-theme="dark"] .day.sel { background: var(--text); color: #6b3a8f; }
 .day.sel .dot { background: currentColor; }
