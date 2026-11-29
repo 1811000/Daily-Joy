@@ -354,10 +354,10 @@
   }
 
   function renderWeek() {
-    var dow = (view.getDay() + 6) % 7; // Monday first
-    var mon = addDays(view, -dow), tk = key(today()), vk = key(view), html = '';
+    var dow = (view.getDay() + 1) % 7; // Saturday first
+    var first = addDays(view, -dow), tk = key(today()), vk = key(view), html = '';
     for (var i = 0; i < 7; i++) {
-      var d = addDays(mon, i), k = key(d), list = tasksOn(k);
+      var d = addDays(first, i), k = key(d), list = tasksOn(k);
       var allDone = list.length && list.every(function (t) { return t.Done; });
       html += '<button type="button" class="day' + (k === tk ? ' today' : '') + (k === vk ? ' sel' : '') + '" data-k="' + k + '" aria-label="' + shortDate(d) + '">' +
         '<span class="dw">' + WD[d.getDay()].slice(0, 2) + '</span><span class="dn">' + d.getDate() + '</span>' +
