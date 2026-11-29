@@ -21,6 +21,9 @@
     try { t = localStorage.getItem('dailyjoy.theme'); } catch (e) {}
     if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     document.documentElement.dataset.theme = t;
+    var p = null;
+    try { p = localStorage.getItem('dailyjoy.palette'); } catch (e) {}
+    if (p && /^[a-z]+$/.test(p) && p !== 'candy') document.documentElement.dataset.palette = p;
   })();
 </script>
 </head>
@@ -83,12 +86,15 @@
       </div>
       <div class="ring" aria-hidden="true">
         <svg viewBox="0 0 84 84" width="84" height="84">
+          <defs><pattern id="candyStripe" patternUnits="userSpaceOnUse" width="10" height="10" patternTransform="rotate(45)"><rect width="5" height="10" fill="#ffffff"/><rect x="5" width="5" height="10" fill="#c81d25"/></pattern></defs>
           <circle class="track" cx="42" cy="42" r="35" fill="none" stroke-width="8"/>
           <circle id="ringBar" class="bar" cx="42" cy="42" r="35" fill="none" stroke-width="8" stroke-linecap="round"/>
         </svg>
         <div id="ringLabel" class="ring-label"></div>
       </div>
     </div>
+
+    <div class="xmas-lights" aria-hidden="true"><i style="--c:#facc15;--d:0s"></i><i style="--c:#f87171;--d:.4s"></i><i style="--c:#4ade80;--d:.8s"></i><i style="--c:#60a5fa;--d:1.2s"></i><i style="--c:#fde68a;--d:.2s"></i><i style="--c:#fb7185;--d:.6s"></i><i style="--c:#86efac;--d:1s"></i><i style="--c:#facc15;--d:1.4s"></i><i style="--c:#f87171;--d:.3s"></i><i style="--c:#4ade80;--d:.9s"></i><i style="--c:#60a5fa;--d:1.5s"></i><i style="--c:#fde68a;--d:.7s"></i></div>
 
     <div class="week-month"><label class="jump"><span id="weekMonth" aria-live="polite"></span><span class="caret" aria-hidden="true">▾</span><input type="date" id="jumpDate" class="native-overlay" aria-label="Jump to a date"></label></div>
     <nav class="week" aria-label="Choose a day">

@@ -48,6 +48,29 @@
   var CHEERS = ["Nice one! ✨", "Boom, done! 💥", "One less thing! 🙌", "You rock! 🎸", "Crushed it! 💪",
                 "Look at you go! 🚀", "Woohoo! 🎈", "Checked off! ✅", "Keep it rolling! 🌟"];
   var CONFETTI = ['#ff6384', '#ffa743', '#ffd23f', '#22c55e', '#3b82f6', '#8b5cf6', '#ec4899', '#0ea5e9'];
+  // Colour palettes: a = swatch gradient (light), d = swatch (dark), m = [light, dark] browser-bar colours, c = confetti.
+  var PALKEY_THEME = 'dailyjoy.palette', PALSEEN = 'dailyjoy.palSeen';
+  var PALETTES = [
+    { id: 'christmas', e: '🎄', n: 'Christmas', a: ['#c81d25', '#15803d'], d: ['#7f1d1d', '#14532d'], m: ['#c81d25', '#7f1d1d'], c: ['#c81d25', '#15803d', '#facc15', '#f87171', '#4ade80', '#fde68a', '#fb923c'], isNew: true },
+    { id: 'candy', e: '🍬', n: 'Candy', a: ['#ff6384', '#ffa743'], d: ['#3a2160', '#8a3a6e'], m: ['#ff6f7d', '#3a2160'], c: CONFETTI.slice() },
+    { id: 'ocean', e: '🌊', n: 'Ocean', a: ['#0369a1', '#0d9488'], d: ['#0b3b5c', '#0f766e'], m: ['#0369a1', '#0b3b5c'], c: ['#0ea5e9', '#14b8a6', '#38bdf8', '#2dd4bf', '#6366f1', '#a5f3fc', '#22c55e', '#facc15'] },
+    { id: 'forest', e: '🌿', n: 'Forest', a: ['#15803d', '#4d7c0f'], d: ['#12432a', '#3f7d2a'], m: ['#15803d', '#12432a'], c: ['#16a34a', '#84cc16', '#4ade80', '#a3e635', '#facc15', '#14b8a6', '#fb923c', '#bef264'] },
+    { id: 'sunset', e: '🌅', n: 'Sunset', a: ['#ea580c', '#9333ea'], d: ['#7c2d12', '#6b21a8'], m: ['#ea580c', '#7c2d12'], c: ['#f97316', '#f43f5e', '#c026d3', '#fbbf24', '#fb7185', '#a855f7', '#facc15', '#fb923c'] },
+    { id: 'lavender', e: '💜', n: 'Lavender', a: ['#7c3aed', '#a855f7'], d: ['#2e1a6e', '#7b3fb8'], m: ['#7c3aed', '#2e1a6e'], c: ['#8b5cf6', '#c084fc', '#a78bfa', '#e879f9', '#6366f1', '#f0abfc', '#ec4899', '#60a5fa'] },
+    { id: 'mono', e: '🖤', n: 'Mono', a: ['#27272a', '#71717a'], d: ['#27272a', '#52525b'], m: ['#27272a', '#27272a'], c: ['#27272a', '#52525b', '#71717a', '#a1a1aa', '#d4d4d8', '#f4f4f5', '#3f3f46', '#e4e4e7'] }
+  ];
+  function palSaved() {
+    try { var p = localStorage.getItem(PALKEY_THEME); return PALETTES.some(function (x) { return x.id === p; }) ? p : 'candy'; } catch (e) { return 'candy'; }
+  }
+  function paletteObj() { var id = palSaved(); return PALETTES.filter(function (x) { return x.id === id; })[0]; }
+  // Shows a palette: sets the page attribute, the confetti colours and the phone's top-bar colour.
+  function applyPalette(id) {
+    var p = PALETTES.filter(function (x) { return x.id === id; })[0] || PALETTES.filter(function (x) { return x.id === 'candy'; })[0];
+    if (p.id === 'candy') document.documentElement.removeAttribute('data-palette'); else document.documentElement.dataset.palette = p.id;
+    CONFETTI = p.c;
+    var m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.setAttribute('content', p.m[document.documentElement.dataset.theme === 'dark' ? 1 : 0]);
+  }
   var WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   var WDL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -239,16 +262,18 @@
   // The name the user typed in Options (shown in the greeting). Empty = no name.
   var NAME = 'dailyjoy.name';
   function myName() { try { return (localStorage.getItem(NAME) || '').trim(); } catch (e) { return ''; } }
+  // Christmas theme only: swap a decorative emoji for a festive one. Other themes keep the default.
+  function xe(def, xmas) { return palSaved() === 'christmas' ? xmas : def; }
   function greeting() {
     var n = diffDays(view, today()), who = myName() ? ', ' + myName() : '';
-    if (n > 0) return '📅 Planning ahead' + who + ', nice!';
-    if (n < 0) return '🕰 Looking back' + (who ? who : '');
+    if (n > 0) return xe('📅', '🎁') + ' Planning ahead' + who + ', nice!';
+    if (n < 0) return xe('🕰', '🕯️') + ' Looking back' + (who ? who : '');
     var h = new Date().getHours();
-    if (h < 5) return '🌙 Burning the midnight oil' + who + '?';
-    if (h < 12) return '☀️ Good morning' + (who || ', sunshine') + '!';
-    if (h < 17) return '🌤 Good afternoon' + who + '!';
-    if (h < 21) return '🌆 Good evening' + who + '!';
-    return '🌙 Winding down for the night' + who;
+    if (h < 5) return xe('🌙', '❄️') + ' Burning the midnight oil' + who + '?';
+    if (h < 12) return xe('☀️', '🎄') + ' Good morning' + (who || ', sunshine') + '!';
+    if (h < 17) return xe('🌤', '⛄') + ' Good afternoon' + who + '!';
+    if (h < 21) return xe('🌆', '🌟') + ' Good evening' + who + '!';
+    return xe('🌙', '🕯️') + ' Winding down for the night' + who;
   }
 
   function render() {
@@ -312,10 +337,10 @@
     e.hidden = visible > 0;
     if (!visible) {
       var em;
-      if (!total) em = ['🌤️', 'A fresh, empty day!', 'Type a task above and press Enter ✨'];
-      else if (filter === 'todo' && !sTodo.length && !catFilter) em = ['🎉', 'Nothing left to do!', 'Everything here is done. Treat yourself 🍦'];
-      else if (filter === 'done' && !sDone.length && !catFilter) em = ['💪', 'Nothing finished yet', 'You’ve got this. Pick one small task to start!'];
-      else em = ['🔍', 'Nothing here', 'Try another filter'];
+      if (!total) em = [xe('🌤️', '🎄'), 'A fresh, empty day!', 'Type a task above and press Enter ✨'];
+      else if (filter === 'todo' && !sTodo.length && !catFilter) em = [xe('🎉', '🎁'), 'Nothing left to do!', 'Everything here is done. Treat yourself 🍦'];
+      else if (filter === 'done' && !sDone.length && !catFilter) em = [xe('💪', '⛄'), 'Nothing finished yet', 'You’ve got this. Pick one small task to start!'];
+      else em = [xe('🔍', '🔔'), 'Nothing here', 'Try another filter'];
       e.innerHTML = '<div class="e-emoji">' + em[0] + '</div><div class="e-title">' + em[1] + '</div><div class="e-sub">' + em[2] + '</div>';
     }
 
@@ -341,7 +366,7 @@
   function card(t) {
     var c = cat(t.Category), p = prio(t.Priority), meta = '';
     var isLate = !t.Done && t.Time && t.Date === key(today()) && t.Time < pad(new Date().getHours()) + ':' + pad(new Date().getMinutes());
-    if (topIds[t.Id]) meta += '<span class="tag" style="--tc:#ff6384">📌 Top</span>';
+    if (topIds[t.Id]) meta += '<span class="tag" style="--tc:var(--accent)">📌 Top</span>';
     if (t.Nag && !t.Done && t.Time) meta += '<span class="tag" style="--tc:#7a6e8e">🔔 Keeps reminding</span>';
     if (t.Time) meta += '<span class="tag" style="--tc:' + (isLate ? '#ef4444' : '#7a6e8e') + '">' + (isLate ? '⏰ ' : '🕒 ') + timeDisp(t.Time) + '</span>';
     if (t.Priority !== 1) meta += '<span class="tag" style="--tc:' + p.color + '">' + p.emoji + ' ' + p.name + '</span>';
@@ -921,7 +946,7 @@
   function applyTheme(t) {
     document.documentElement.dataset.theme = t;
     var m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.setAttribute('content', t === 'dark' ? '#3a2160' : '#ff6f7d');
+    if (m) m.setAttribute('content', paletteObj().m[t === 'dark' ? 1 : 0]);
     render();
   }
   function savedTheme() {
@@ -1091,7 +1116,7 @@
     ['✨', 'Add tasks in seconds', 'Type in the box, or tap 🎤 and say it. Try <i>“Gym at 6pm tomorrow”</i>. Dates and times are understood, and one sentence can hold several tasks: <i>“gym and call mom”</i>.'],
     ['👆', 'Swipe and tap', 'Swipe a task <b>left</b> to finish it ✅ and <b>right</b> to pin it to the top 📌 (swipe right again to unpin). Tap a task to change its time, notes, repeat or category.'],
     ['⏰', 'Reminders', 'Give a task a time and Daily Joy rings when it’s due. Turn on <b>Alerts when closed</b> in ••• Options so reminders still arrive with the app closed. <b>🔔 Keep reminding</b> (needs a time) repeats the alert until you finish.'],
-    ['🧭', 'Explore the rest', 'Tap <b>•••</b> for Options: morning briefing, evening wrap-up, weekly recap, Siri, voice language and backups. You can see this tour again from Options.']
+    ['🧭', 'Explore the rest', 'Tap <b>•••</b> for Settings: themes, reminders, weekly recap, backups and voice language. You can see this tour again from Settings.']
   ];
   // Can the tour turn on "Alerts when closed" right now? (installed app, server set up, not already on, not refused)
   function canAskPush() {
@@ -1260,75 +1285,102 @@
     }).catch(function () {});
   }
 
+  // ---------- Settings menu: a short list with categories; the less-used settings live in small grouped sheets ----------
+  function langName() {
+    var cur = lsGet(LANG) || '';
+    return (LANGS.filter(function (l) { return l[0] === cur; })[0] || LANGS[0])[1];
+  }
+  // One menu row: [id, emoji, label, small text on the right]
+  function mi(a) {
+    switch (a) {
+      case 'palette': return [a, '🎨', 'Themes', paletteObj().n + ' · ' + (savedTheme() === 'dark' ? 'Dark' : savedTheme() === 'light' ? 'Light' : 'Auto')];
+      case 'today': return [a, '☀️', 'Jump to today', ''];
+      case 'move': return [a, '➡️', 'Move unfinished to tomorrow', ''];
+      case 'clear': return [a, '🧹', 'Clear done tasks', ''];
+      case 'recap': return [a, '📊', 'Weekly recap', 'See your week'];
+      case 'joy': return [a, '🌟', 'Your Joy', 'Level ' + levelOf(game.xp) + ' · ' + Object.keys(game.badges).length + ' badges'];
+      case 'smart': return [a, '✨', 'Smart add (AI)', smartOn() ? 'On' : 'Off'];
+      case 'reminders': return [a, '🔔', 'Reminders', 'Alarm ' + (alarmOn ? 'on' : 'off') + ' · Alerts ' + (pushOn ? 'on' : 'off')];
+      case 'backup': return [a, '📦', 'Backup', 'Export · Import'];
+      case 'more': return [a, '⚙️', 'More settings', 'Name, voice, tour'];
+      case 'alarm': return [a, alarmOn ? '🔔' : '🔕', 'In-app alarm', alarmOn ? 'On' : 'Off'];
+      case 'push': return [a, pushOn ? '🔔' : '🔕', 'Alerts when closed', pushOn ? 'On' : 'Off'];
+      case 'brief': return [a, '☀️', 'Morning briefing', lsGet(BRIEF) ? timeDisp(lsGet(BRIEF)) : 'Off'];
+      case 'wrap': return [a, '🌙', 'Evening wrap-up', lsGet(WRAP) ? timeDisp(lsGet(WRAP)) : 'Off'];
+      case 'testsound': return [a, '🔊', 'Test alarm sound', 'Plays a chime'];
+      case 'export': return [a, '📤', 'Export tasks', 'Save a .json backup'];
+      case 'import': return [a, '📥', 'Import tasks', 'From a backup or the PC app'];
+      case 'name': return [a, '👋', 'Your name', myName() || 'Not set'];
+      case 'lang': return [a, '🎙️', 'Voice language', langName()];
+      case 'tour': return [a, '🧭', 'Welcome tour', 'See the basics'];
+    }
+    return [a, '', a, ''];
+  }
+  function optRow(a) {
+    var it = mi(a);
+    return '<button type="button" class="opt" data-a="' + it[0] + '"><span class="oe">' + it[1] + '</span><span class="ol">' + it[2] + '</span><span class="os">' + it[3] + '</span></button>';
+  }
+  function optSection(title, acts) {
+    return '<div class="section-h">' + title + '</div>' + acts.map(optRow).join('');
+  }
+  function bindOpts(s) {
+    s.querySelectorAll('.opt').forEach(function (b) { b.onclick = function () { runAct(b.dataset.a); }; });
+  }
+  // A small grouped sheet with a way back to Settings.
+  function groupSheet(title, intro, acts) {
+    var html = '<h2>' + title + '</h2>' + (intro ? '<p class="muted">' + intro + '</p>' : '') +
+      '<div class="opts">' + acts.map(optRow).join('') + '</div>' +
+      '<div class="sheet-actions"><button type="button" class="btn soft" id="subBack">‹ Settings</button></div>';
+    openSheet(html, function (s) { bindOpts(s); $('subBack').onclick = menuSheet; });
+  }
+
   function menuSheet() {
-    var dark = document.documentElement.dataset.theme === 'dark';
-    var items = [
-      ['today', '☀️', 'Jump to today', ''],
-      ['move', '➡️', 'Move unfinished to tomorrow', ''],
-      ['clear', '🧹', 'Clear done tasks', ''],
-      ['alarm', alarmOn ? '🔔' : '🔕', 'In-app alarm', alarmOn ? 'On' : 'Off'],
-      ['push', pushOn ? '🔔' : '🔕', 'Alerts when closed', pushOn ? 'On' : 'Off'],
-      ['brief', '☀️', 'Morning briefing', lsGet(BRIEF) ? timeDisp(lsGet(BRIEF)) : 'Off'],
-      ['wrap', '🌙', 'Evening wrap-up', lsGet(WRAP) ? timeDisp(lsGet(WRAP)) : 'Off'],
-      ['recap', '📊', 'Weekly recap', 'See your week'],
-      ['joy', '🌟', 'Your Joy', 'Level ' + levelOf(game.xp) + ' · ' + Object.keys(game.badges).length + ' badges'],
-      ['smart', '✨', 'Smart add (AI)', smartOn() ? 'On' : 'Off'],
-      ['siri', '🗣️', 'Hey Siri, add a task', 'Set up'],
-      ['testsound', '🔊', 'Test alarm sound', 'Plays a chime'],
-      ['name', '👋', 'Your name', myName() || 'Not set'],
-      ['tour', '🧭', 'Welcome tour', 'See the basics'],
-      ['lang', '🎙️', 'Voice language',(LANGS.filter(function (l) { return l[0] === (function () { try { return localStorage.getItem(LANG) || ''; } catch (e) { return ''; } })(); })[0] || LANGS[0])[1]],
-      ['theme', dark ? '☀️' : '🌙', dark ? 'Light theme' : 'Dark theme', ''],
-      ['auto', '🌗', 'Match phone theme', savedTheme() ? 'Off' : 'On'],
-      ['export', '📦', 'Export tasks', 'Save a .json backup'],
-      ['import', '📥', 'Import tasks', 'From a backup or the PC app']
-    ];
-    var html = '<h2>Options</h2><div class="opts">';
-    items.forEach(function (it) {
-      html += '<button type="button" class="opt" data-a="' + it[0] + '"><span class="oe">' + it[1] + '</span><span class="ol">' + it[2] + '</span><span class="os">' + it[3] + '</span></button>';
-    });
-    html += '</div><p class="muted">Smart add sends only the sentence you typed or said to the Daily Joy server, which turns it into tasks. Turn it off to use the built-in parser only. Your tasks are saved on this device only. Use Export and Import to move them to another phone or to the Daily Joy PC app (its file is <b>%APPDATA%\\DailyTasks\\tasks.json</b>).</p>';
-    openSheet(html, function (s) {
-      s.querySelectorAll('.opt').forEach(function (b) {
-        b.onclick = function () {
-          var a = b.dataset.a;
-          if (a === 'import') { $('importFile').click(); closeSheet(); return; } // click must happen inside the tap
-          if (a === 'push') { if (pushOn) disablePush(); else enablePush(); closeSheet(); return; } // permission prompt must be inside the tap
-          if (a === 'testsound') {
-            unlockAudio.skipDance = true; unlockAudio(); unlockAudio.skipDance = false;
-            // we're inside a tap, so play for real right away; that also unlocks the element
-            if (webMode) { chime(); } else if (chimeEl) { useChime(); chimeEl.muted = false; chimeReady = true; chimeEl.currentTime = 0; var pp = chimeEl.play(); if (pp && pp.catch) pp.catch(webChime); } else webChime();
-            say('v26l · ' + (webMode ? 'web audio' : (navigator.audioSession ? 'player (no WebAudio)' : 'player, no audioSession')) + ' · if silent, turn the volume up 🔊'); closeSheet(); return; }
-          closeSheet();
-          setTimeout(function () {
-            if (a === 'today') setView(today());
-            else if (a === 'move') moveUnfinished();
-            else if (a === 'clear') clearDone();
-            else if (a === 'alarm') {
-              alarmOn = !alarmOn;
-              try { localStorage.setItem(ALARM, alarmOn ? '1' : '0'); } catch (e) {}
-              unlockAudio();
-              say(alarmOn ? 'In-app alarm on 🔔' : 'In-app alarm off 🔕');
-              if (alarmOn) checkAlarms();
-            }
-            else if (a === 'theme') setTheme(dark ? 'light' : 'dark');
-            else if (a === 'auto') { try { localStorage.removeItem(THEME); } catch (e) {} applyTheme(sysDark.matches ? 'dark' : 'light'); }
-            else if (a === 'export') exportTasks();
-            else if (a === 'lang') langSheet();
-            else if (a === 'name') nameSheet();
-            else if (a === 'tour') welcomeSheet();
-            else if (a === 'brief' || a === 'wrap') timeSheet(a);
-            else if (a === 'recap') recapSheet();
-            else if (a === 'joy') joySheet();
-            else if (a === 'siri') siriSheet();
-            else if (a === 'smart') {
-              lsSet(SMART, smartOn() ? '0' : '1'); smartDown = false;
-              say(smartOn() ? 'Smart add on ✨ (AI understands whole sentences)' : 'Smart add off · using the built-in parser');
-            }
-          }, 350);
-        };
-      });
-    });
+    var html = '<h2>⚙️ Settings</h2><div class="opts">' +
+      optSection('Appearance', ['palette']) +
+      optSection('Quick actions', ['today', 'move', 'clear']) +
+      optSection('Your progress', ['recap', 'joy']) +
+      optSection('Preferences', ['smart', 'reminders', 'backup', 'more']) +
+      '</div><p class="muted">Smart add sends only the sentence you typed or said to the Daily Joy server, which turns it into tasks. Turn it off to use the built-in parser only.</p>';
+    openSheet(html, bindOpts);
+  }
+
+  function runAct(a) {
+    // rows that open another sheet swap it in place
+    if (a === 'palette') { paletteSheet(); return; }
+    if (a === 'reminders') { groupSheet('🔔 Reminders', '', ['alarm', 'push', 'brief', 'wrap', 'testsound']); return; }
+    if (a === 'backup') { groupSheet('📦 Backup', 'Your tasks are saved on this device only. Use Export and Import to move them to another phone or to the Daily Joy PC app (its file is <b>%APPDATA%\\DailyTasks\\tasks.json</b>).', ['export', 'import']); return; }
+    if (a === 'more') { groupSheet('⚙️ More settings', '', ['name', 'lang', 'tour']); return; }
+    if (a === 'import') { $('importFile').click(); closeSheet(); return; } // click must happen inside the tap
+    if (a === 'push') { if (pushOn) disablePush(); else enablePush(); closeSheet(); return; } // permission prompt must be inside the tap
+    if (a === 'testsound') {
+      unlockAudio.skipDance = true; unlockAudio(); unlockAudio.skipDance = false;
+      // we're inside a tap, so play for real right away; that also unlocks the element
+      if (webMode) { chime(); } else if (chimeEl) { useChime(); chimeEl.muted = false; chimeReady = true; chimeEl.currentTime = 0; var pp = chimeEl.play(); if (pp && pp.catch) pp.catch(webChime); } else webChime();
+      say('v26l · ' + (webMode ? 'web audio' : (navigator.audioSession ? 'player (no WebAudio)' : 'player, no audioSession')) + ' · if silent, turn the volume up 🔊'); closeSheet(); return; }
+    closeSheet();
+    setTimeout(function () {
+      if (a === 'today') setView(today());
+      else if (a === 'move') moveUnfinished();
+      else if (a === 'clear') clearDone();
+      else if (a === 'alarm') {
+        alarmOn = !alarmOn;
+        try { localStorage.setItem(ALARM, alarmOn ? '1' : '0'); } catch (e) {}
+        unlockAudio();
+        say(alarmOn ? 'In-app alarm on 🔔' : 'In-app alarm off 🔕');
+        if (alarmOn) checkAlarms();
+      }
+      else if (a === 'export') exportTasks();
+      else if (a === 'lang') langSheet();
+      else if (a === 'name') nameSheet();
+      else if (a === 'tour') welcomeSheet();
+      else if (a === 'brief' || a === 'wrap') timeSheet(a);
+      else if (a === 'recap') recapSheet();
+      else if (a === 'joy') joySheet();
+      else if (a === 'smart') {
+        lsSet(SMART, smartOn() ? '0' : '1'); smartDown = false;
+        say(smartOn() ? 'Smart add on ✨ (AI understands whole sentences)' : 'Smart add off · using the built-in parser');
+      }
+    }, 350);
   }
 
   // After an edit: keep the series recipe and the not-yet-done future ones in step with this task.
@@ -1769,7 +1821,8 @@
   // ---------- Joy: XP, levels, badges and a little companion ----------
   var GAME = 'dailyjoy.game', PALKEY = 'dailyjoy.pal';
   var PALS = ['🐱', '🐶', '🐰', '🦊', '🐼', '🐥', '🦄', '🐢'];
-  var TITLES = ['Sprout', 'Joy Seeker', 'Spark', 'Go-Getter', 'Star', 'Trailblazer', 'Hero', 'Legend', 'Superstar', 'Joy Master'];
+  var TITLES = ['Sprout', 'Joy Seeker', 'Spark', 'Go-Getter', 'Star', 'Trailblazer', 'Hero', 'Legend', 'Superstar', 'Joy Master',
+    'Rising Star', 'Dynamo', 'Glow Getter', 'Mastermind', 'Joy Wizard', 'Joy Knight', 'Joy Royalty', 'Joy Champion', 'Mythic', 'Living Legend'];
   var BADGES = [
     { id: 'first',   e: '🌱', n: 'First step',       d: 'Finish your first task',            ok: function (s) { return s.total >= 1; } },
     { id: 't10',     e: '✅', n: 'Getting going',    d: 'Finish 10 tasks',                   ok: function (s) { return s.total >= 10; } },
@@ -1783,9 +1836,14 @@
     { id: 'streak7', e: '☄️', n: 'A full week',      d: 'Perfect days 7 in a row',           ok: function (s) { return s.streak >= 7; } },
     { id: 'streak30', e: '🌟', n: 'Monthly star',    d: 'Perfect days 30 in a row',          ok: function (s) { return s.streak >= 30; } },
     { id: 'high5',   e: '🎯', n: 'Big hitter',       d: 'Finish 5 high-priority tasks',      ok: function (s) { return s.high >= 5; } },
-    { id: 'early',   e: '🌅', n: 'Early bird',       d: 'Finish a task before 8 am',         ok: function (s) { return s.hour >= 0 && s.hour < 8; } },
+    { id: 'early',   e: '🌅', n: 'Early bird',       d: 'Finish a task before 2 pm',         ok: function (s) { return s.hour >= 0 && s.hour < 14; } },
     { id: 'owl',     e: '🦉', n: 'Night owl',        d: 'Finish a task after 10 pm',         ok: function (s) { return s.hour >= 22; } },
-    { id: 'lv5',     e: '👑', n: 'Level 5',          d: 'Reach level 5',                     ok: function (s) { return s.level >= 5; } }
+    { id: 'lv5',     e: '👑', n: 'Level 5',          d: 'Reach level 5',                     ok: function (s) { return s.level >= 5; } },
+    { id: 'p10',     e: '💯', n: 'Ten perfect days', d: 'Have 10 perfect days',              ok: function (s) { return s.perfect >= 10; } },
+    { id: 'streak14', e: '📅', n: 'Two-week streak', d: 'Perfect days 14 in a row',          ok: function (s) { return s.streak >= 14; } },
+    { id: 't250',    e: '🏃', n: 'Marathon',         d: 'Finish 250 tasks',                  ok: function (s) { return s.total >= 250; } },
+    { id: 'weekend', e: '🏖️', n: 'Weekend warrior',  d: 'Finish a task on a Saturday or Sunday', ok: function (s) { return s.dow === 0 || s.dow === 6; } },
+    { id: 'lv10',    e: '💎', n: 'Joy Master',       d: 'Reach level 10', ok: function (s) { return s.level >= 10; } }
   ];
   var palMood = { e: '✨', line: '', sleepy: false };
   function lvlStart(L) { return 25 * (L - 1) * L; }   // level 2 at 50 XP, 3 at 150, 4 at 300, 5 at 500 ...
@@ -1793,8 +1851,8 @@
   function levelTitle(L) { return TITLES[Math.min(L - 1, TITLES.length - 1)]; }
   function palChoice() { var p = lsGet(PALKEY); return PALS.indexOf(p) >= 0 ? p : PALS[0]; }
   function saveGame() { try { localStorage.setItem(GAME, JSON.stringify(game)); } catch (e) {} }
-  function gameStats(day, hour) {
-    return { total: game.total, high: game.high, perfect: game.perfect, day: day, streak: streakCount(), level: levelOf(game.xp), hour: hour };
+  function gameStats(day, hour, dow) {
+    return { total: game.total, high: game.high, perfect: game.perfect, day: day, streak: streakCount(), level: levelOf(game.xp), hour: hour, dow: dow };
   }
   function checkBadges(s, silent) {
     var got = [];
@@ -1825,7 +1883,7 @@
         if (perDay[k] > bestDay) bestDay = perDay[k];
         if (allDone(tasksOn(k))) { game.paid['day|' + k] = 1; game.xp += 25; game.perfect++; }
       });
-      checkBadges(gameStats(bestDay, -1), true);
+      checkBadges(gameStats(bestDay, -1, -1), true);
       saveGame();
     }
     return g;
@@ -1847,7 +1905,8 @@
     var after = levelOf(game.xp);
     if (after > before) out.levelUp = after;
     var day = list.filter(function (x) { return x.Done; }).length;
-    out.badges = checkBadges(gameStats(day, new Date().getHours()), false);
+    var now = new Date();
+    out.badges = checkBadges(gameStats(day, now.getHours(), now.getDay()), false);
     saveGame();
     return out;
   }
@@ -1868,9 +1927,9 @@
     var L = levelOf(game.xp), a = lvlStart(L), b = lvlStart(L + 1);
     var mood, line;
     if (!total) { mood = '💤'; line = 'Zzz… add a task to wake me up!'; }
-    else if (done === total) { mood = '🎉'; line = 'We did it! What a day!'; }
+    else if (done === total) { mood = xe('🎉', '🎁'); line = 'We did it! What a day!'; }
     else if (!done) { mood = '👀'; line = 'Ready when you are. Let’s go!'; }
-    else { mood = '✨'; line = done + ' down, ' + (total - done) + ' to go. Keep going!'; }
+    else { mood = xe('✨', '⭐'); line = done + ' down, ' + (total - done) + ' to go. Keep going!'; }
     palMood = { e: mood, line: line, sleepy: !total };
     var f = $('palFace');
     f.innerHTML = palChoice() + '<sup>' + mood + '</sup>';
@@ -1904,6 +1963,43 @@
         };
       });
       $('joyOk').onclick = closeSheet;
+      mark();
+    });
+  }
+  // Themes sheet: tap a swatch to try it on the spot.
+  function paletteSheet() {
+    var html = '<h2>🎨 Themes</h2><p class="muted">Pick the colours of your Daily Joy. Each one has a light and a dark look. Choose which below.</p><div class="pal-grid" id="palGrid">' +
+      PALETTES.map(function (p) {
+        var g = p.a;
+        return '<button type="button" class="pal-sw" data-v="' + p.id + '" aria-label="' + p.n + ' theme"><span class="pal-dot" style="background:linear-gradient(140deg,' + g[0] + ',' + g[1] + ')">' + p.e + '</span><b>' + p.n + '</b>' + (p.isNew && !lsGet(PALSEEN) ? '<span class="pal-new">New</span>' : '') + '</button>';
+      }).join('') + '</div>' +
+      '<div class="mode-row" id="modeRow"><button type="button" class="chip" data-m="light">☀️ Light</button><button type="button" class="chip" data-m="dark">🌙 Dark</button><button type="button" class="chip" data-m="auto">🌗 Match phone</button></div>' +
+      '<div class="sheet-actions"><button type="button" class="btn primary" id="palOk">Done</button></div>';
+    openSheet(html, function (s) {
+      function mark() {
+        var cur = palSaved(); s.querySelectorAll('.pal-sw').forEach(function (x) { x.classList.toggle('on', x.dataset.v === cur); });
+        var mode = savedTheme() || 'auto'; s.querySelectorAll('#modeRow .chip').forEach(function (x) { x.classList.toggle('on', x.dataset.m === mode); });
+      }
+      s.querySelectorAll('#modeRow .chip').forEach(function (x) {
+        x.onclick = function () {
+          if (x.dataset.m === 'auto') { try { localStorage.removeItem(THEME); } catch (e) {} applyTheme(sysDark.matches ? 'dark' : 'light'); }
+          else setTheme(x.dataset.m);
+          mark();
+        };
+      });
+      s.querySelectorAll('.pal-sw').forEach(function (x) {
+        x.onclick = function () {
+          lsSet(PALKEY_THEME, x.dataset.v === 'candy' ? '' : x.dataset.v);
+          // once a "New" theme has been chosen, its badge goes away for good
+          if (PALETTES.some(function (q) { return q.isNew && q.id === x.dataset.v; })) {
+            lsSet(PALSEEN, '1');
+            var nb = x.querySelector('.pal-new'); if (nb) nb.remove();
+          }
+          applyPalette(x.dataset.v); mark(); render();
+          say(paletteObj().n + ' ' + paletteObj().e);
+        };
+      });
+      $('palOk').onclick = closeSheet;
       mark();
     });
   }
@@ -2351,7 +2447,7 @@
   }
 
   // keep the browser chrome colour in step with the theme on first load
-  (function () { var m = document.querySelector('meta[name="theme-color"]'); if (m && document.documentElement.dataset.theme === 'dark') m.setAttribute('content', '#3a2160'); })();
+  applyPalette(palSaved());
 
   // Launch splash: let the little show play (about 1.9 s from launch), then zoom it away. A tap skips it.
   (function () {

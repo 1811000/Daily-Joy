@@ -16,6 +16,9 @@
   --danger: #ef4444;
   --hero: linear-gradient(140deg, #ff6384 0%, #ff8a6b 55%, #ffa743 100%);
   --hero-text: #ffffff;
+  --on: #ff6384;        /* colour of the selected day's number */
+  --logo: #ff6384;      /* colour of the little check mark logo */
+  --on-accent: #ffffff; /* text on accent-coloured buttons */
   --shadow: 0 6px 20px rgba(120, 60, 40, .08);
   --shadow-lg: 0 18px 50px rgba(80, 30, 30, .22);
   --radius: 18px;
@@ -38,9 +41,88 @@ html[data-theme="dark"] {
   --danger: #f87171;
   --hero: linear-gradient(140deg, #3a2160 0%, #5b2a6e 50%, #8a3a6e 100%);
   --hero-text: #f8f4ff;
+  --on: #6b3a8f;
+  --logo: #b05cc0;
   --shadow: 0 6px 20px rgba(0, 0, 0, .25);
   --shadow-lg: 0 18px 50px rgba(0, 0, 0, .5);
   color-scheme: dark;
+}
+
+/* ---- Colour palettes (picked in the menu). "Candy" is the default set above. ---- */
+html[data-palette="christmas"] {
+  --bg: #fdf7f2; --card: #ffffff; --card-2: #fffaf7; --text: #2b1416; --sub: #7d5a5c; --faint: #c4aeb0; --border: #f4e1dc;
+  --accent: #c81d25; --accent2: #15803d; --soft: #fde4e1;
+  --hero: linear-gradient(140deg, #b91c1c 0%, #c81d25 50%, #15803d 100%);
+  --on: #b91c1c; --logo: #c81d25; --shadow: 0 6px 20px rgba(120, 20, 20, .10);
+  --snow: #dbe7f3;
+}
+html[data-palette="christmas"][data-theme="dark"] {
+  --bg: #170d10; --card: #26161a; --card-2: #2f1c21; --text: #fbeeea; --sub: #d1a7a0; --faint: #7a5a57; --border: #43262b;
+  --accent: #dc2626; --accent2: #15803d; --soft: #3a1b20; --on-accent: #ffffff;
+  --hero: linear-gradient(140deg, #7f1d1d 0%, #991b1b 50%, #14532d 100%);
+  --hero-text: #fff5f2;
+  --on: #991b1b; --logo: #ef4444; --shadow: 0 6px 20px rgba(0, 0, 0, .35);
+  --snow: #ffffff;
+}
+html[data-palette="ocean"] {
+  --bg: #f0f8ff; --card: #ffffff; --card-2: #f5fbff; --text: #12304a; --sub: #5f7a90; --faint: #a9bccb; --border: #dbeaf4;
+  --accent: #0369a1; --accent2: #0d9488; --soft: #e0f2fe;
+  --hero: linear-gradient(140deg, #0369a1 0%, #0e7fa0 55%, #0d9488 100%);
+  --on: #0369a1; --logo: #0369a1; --shadow: 0 6px 20px rgba(20, 80, 120, .09);
+}
+html[data-palette="ocean"][data-theme="dark"] {
+  --bg: #0b1a26; --card: #12283a; --card-2: #17314a; --text: #e8f4fb; --sub: #9ab6c9; --faint: #55748a; --border: #1f3b52;
+  --accent: #38bdf8; --accent2: #2dd4bf; --soft: #14324a; --on-accent: #04202e;
+  --hero: linear-gradient(140deg, #0b3b5c 0%, #0e5a73 55%, #0f766e 100%);
+  --on: #0e5a73; --logo: #1d8fb5; --shadow: 0 6px 20px rgba(0, 0, 0, .3);
+}
+html[data-palette="forest"] {
+  --bg: #f3f9f1; --card: #ffffff; --card-2: #f7fbf5; --text: #1f3326; --sub: #67806d; --faint: #adbfb1; --border: #dfece0;
+  --accent: #15803d; --accent2: #4d7c0f; --soft: #e3f5e4;
+  --hero: linear-gradient(140deg, #15803d 0%, #2f8f3f 55%, #4d7c0f 100%);
+  --on: #15803d; --logo: #15803d; --shadow: 0 6px 20px rgba(30, 90, 50, .09);
+}
+html[data-palette="forest"][data-theme="dark"] {
+  --bg: #0f1a14; --card: #182a20; --card-2: #1e3328; --text: #e9f5ec; --sub: #9bb8a3; --faint: #587562; --border: #274033;
+  --accent: #4ade80; --accent2: #a3e635; --soft: #1c3a2a;
+  --hero: linear-gradient(140deg, #12432a 0%, #1b5e3a 55%, #3f7d2a 100%);
+  --on: #1b5e3a; --logo: #2f8a55; --on-accent: #0f2a1a; --shadow: 0 6px 20px rgba(0, 0, 0, .3);
+}
+html[data-palette="sunset"] {
+  --bg: #fff7ed; --card: #ffffff; --card-2: #fffaf4; --text: #3a2418; --sub: #8a6d5e; --faint: #c9b3a6; --border: #f8e1cf;
+  --accent: #c2410c; --accent2: #a21caf; --soft: #ffedd5;
+  --hero: linear-gradient(140deg, #ea580c 0%, #e11d48 52%, #9333ea 100%);
+  --on: #e8590c; --logo: #e8590c; --shadow: 0 6px 20px rgba(140, 60, 20, .09);
+}
+html[data-palette="sunset"][data-theme="dark"] {
+  --bg: #1c1210; --card: #2c1c1a; --card-2: #36221f; --text: #fdf0ea; --sub: #c9a79b; --faint: #7d5e55; --border: #46302b;
+  --accent: #fb923c; --accent2: #e879f9; --soft: #3d2420;
+  --hero: linear-gradient(140deg, #7c2d12 0%, #9f1239 55%, #6b21a8 100%);
+  --on: #9f1239; --logo: #d4562f; --on-accent: #2a1208; --shadow: 0 6px 20px rgba(0, 0, 0, .3);
+}
+html[data-palette="lavender"] {
+  --bg: #f8f5ff; --card: #ffffff; --card-2: #faf8ff; --text: #2b2342; --sub: #7a6e9c; --faint: #b9b0d4; --border: #e8e0f8;
+  --accent: #7c3aed; --accent2: #a855f7; --soft: #efe9ff;
+  --hero: linear-gradient(140deg, #7c3aed 0%, #9150f0 55%, #a855f7 100%);
+  --on: #7c3aed; --logo: #7c3aed; --shadow: 0 6px 20px rgba(90, 50, 150, .09);
+}
+html[data-palette="lavender"][data-theme="dark"] {
+  --bg: #141022; --card: #221b3a; --card-2: #2a2248; --text: #f1edfb; --sub: #aaa2c6; --faint: #6a6388; --border: #352d56;
+  --accent: #a78bfa; --accent2: #d08cff; --soft: #2d2550;
+  --hero: linear-gradient(140deg, #2e1a6e 0%, #4c2a9e 55%, #7b3fb8 100%);
+  --on: #4c2a9e; --logo: #7a52d6; --on-accent: #1a1030; --shadow: 0 6px 20px rgba(0, 0, 0, .3);
+}
+html[data-palette="mono"] {
+  --bg: #f5f5f4; --card: #ffffff; --card-2: #fafaf9; --text: #1c1917; --sub: #78716c; --faint: #b5b0aa; --border: #e7e5e4;
+  --accent: #3f3f46; --accent2: #71717a; --soft: #ececea;
+  --hero: linear-gradient(140deg, #27272a 0%, #3f3f46 55%, #52525b 100%);
+  --on: #27272a; --logo: #27272a; --shadow: 0 6px 20px rgba(0, 0, 0, .08);
+}
+html[data-palette="mono"][data-theme="dark"] {
+  --bg: #121212; --card: #1e1e1f; --card-2: #262627; --text: #f4f4f5; --sub: #a1a1aa; --faint: #62626a; --border: #333336;
+  --accent: #a1a1aa; --accent2: #d4d4d8; --soft: #2a2a2d; --on-accent: #121212;
+  --hero: linear-gradient(140deg, #27272a 0%, #3f3f46 55%, #52525b 100%);
+  --on: #3f3f46; --logo: #71717a; --shadow: 0 6px 20px rgba(0, 0, 0, .35);
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -90,9 +172,8 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .logo {
   width: 28px; height: 28px; border-radius: 50%;
   display: grid; place-items: center;
-  background: rgba(255,255,255,.95); color: #ff6384; font-size: 16px; font-weight: 900;
+  background: rgba(255,255,255,.95); color: var(--logo); font-size: 16px; font-weight: 900;
 }
-html[data-theme="dark"] .logo { color: #b05cc0; }
 .top-actions { display: flex; gap: 8px; }
 .icon-btn {
   width: 40px; height: 40px; border-radius: 50%;
@@ -139,7 +220,7 @@ html[data-theme="dark"] .logo { color: #b05cc0; }
 .day .dot.done { background: #b9ffcf; }
 .day.today:not(.sel) { background: rgba(255,255,255,.34); box-shadow: inset 0 0 0 2px rgba(255,255,255,.85); }
 .day.today:not(.sel) .dw { opacity: 1; }
-.day.sel { background: #fff; color: #ff6384; box-shadow: 0 6px 16px rgba(0,0,0,.14); }
+.day.sel { background: #fff; color: var(--on); box-shadow: 0 6px 16px rgba(0,0,0,.14); }
 html[data-theme="dark"] .day.sel { background: var(--text); color: #6b3a8f; }
 .day.sel .dot { background: currentColor; }
 
@@ -172,7 +253,7 @@ main { padding: 0 14px; }
 #newTitle::placeholder { color: var(--faint); }
 .add-btn {
   width: 44px; height: 44px; border-radius: 50%; flex: none;
-  background: linear-gradient(140deg, var(--accent), var(--accent2)); color: #fff;
+  background: linear-gradient(140deg, var(--accent), var(--accent2)); color: var(--on-accent);
   font-size: 28px; font-weight: 500; line-height: 1;
   box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 40%, transparent);
   transition: transform .15s;
@@ -208,7 +289,7 @@ body:has(#sheet:not([hidden])) .fab-mic, body:has(#alarm:not([hidden])) .fab-mic
   white-space: nowrap; cursor: pointer; transition: transform .12s;
 }
 .chip:active { transform: scale(.94); }
-.chip.on { background: var(--accent); color: #fff; }
+.chip.on { background: var(--accent); color: var(--on-accent); }
 .chip-x { width: 32px; padding: 0; justify-content: center; color: var(--sub); }
 .chip .sw { width: 9px; height: 9px; border-radius: 50%; }
 /* The real <input type=time> sits invisibly on top so iOS shows its wheel picker. */
@@ -229,7 +310,7 @@ body:has(#sheet:not([hidden])) .fab-mic, body:has(#alarm:not([hidden])) .fab-mic
 }
 .btn:active { transform: scale(.96); }
 .btn.small { height: 34px; padding: 0 12px; font-size: 13px; border-radius: 11px; }
-.btn.primary { background: linear-gradient(140deg, var(--accent), var(--accent2)); color: #fff; }
+.btn.primary { background: linear-gradient(140deg, var(--accent), var(--accent2)); color: var(--on-accent); }
 .btn.soft { background: var(--soft); color: var(--text); }
 .btn.ghost { color: var(--sub); }
 .btn.danger { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
@@ -248,7 +329,7 @@ body:has(#sheet:not([hidden])) .fab-mic, body:has(#alarm:not([hidden])) .fab-mic
   min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; font-size: 11.5px;
   display: inline-grid; place-items: center; background: var(--border); color: var(--sub);
 }
-.filters button.on .n { background: var(--accent); color: #fff; }
+.filters button.on .n { background: var(--accent); color: var(--on-accent); }
 
 .cats {
   display: flex; gap: 6px; overflow-x: auto; margin: 10px -14px 0; padding: 2px 14px 4px;
@@ -501,6 +582,15 @@ textarea.field { resize: vertical; min-height: 84px; }
 .joy-bar { height: 9px; border-radius: 5px; background: var(--soft); overflow: hidden; margin: 8px 0 5px; }
 .joy-bar i { display: block; height: 100%; border-radius: 5px; background: var(--accent); }
 .joy-pick button { font-size: 22px; padding: 0 8px; }
+.pal-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin: 12px 0 4px; }
+.mode-row { display: flex; gap: 8px; margin-top: 14px; }
+.mode-row .chip { flex: 1; justify-content: center; height: 36px; }
+.pal-sw .pal-new { position: absolute; top: 6px; right: 6px; padding: 2px 7px; border-radius: 999px; background: #15803d; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .3px; text-transform: uppercase; }
+.pal-sw { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px 10px; border: 0; border-radius: 16px; background: var(--soft); color: var(--text); font: inherit; cursor: pointer; }
+.pal-sw b { font-size: 13px; font-weight: 750; }
+.pal-sw .pal-dot { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-size: 22px; box-shadow: 0 4px 12px rgba(0,0,0,.18); }
+.pal-sw.on { outline: 2.5px solid var(--accent); outline-offset: -2.5px; }
+.pal-sw:active { transform: scale(.96); }
 .badges { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .bdg { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 14px; background: var(--soft); }
 .bdg .be { font-size: 26px; line-height: 1; flex: none; }
@@ -551,9 +641,8 @@ textarea.field { resize: vertical; min-height: 84px; }
 .sp-disc { fill: #fff; }
 .sp-ring { fill: none; stroke: rgba(255,255,255,.75); stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 340;
   transform: rotate(-90deg); transform-origin: 50px 50px; animation: sp-ring .9s .1s ease-out both; }
-.sp-check { fill: none; stroke: #ff6384; stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 62;
+.sp-check { fill: none; stroke: var(--logo); stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 62;
   animation: sp-tick .42s .55s cubic-bezier(.6,0,.35,1) both; }
-html[data-theme="dark"] .sp-check { stroke: #b05cc0; }
 @keyframes sp-pop { from { opacity: 0; transform: scale(.3) rotate(-25deg); } }
 @keyframes sp-ring { from { stroke-dashoffset: 340; } }
 @keyframes sp-tick { from { stroke-dashoffset: 62; } }
@@ -592,6 +681,63 @@ html[data-theme="dark"] .sp-check { stroke: #b05cc0; }
 .offline-bar { z-index: 46; font-weight: 600; font-size: 14px; line-height: 1.35; border: 1.5px solid var(--accent); animation: off-in .25s ease both; }
 .offline-bar b { font-weight: 800; }
 @keyframes off-in { from { opacity: 0; transform: translateY(-10px); } }
+
+/* ---- Christmas extras: only while the Christmas palette is picked ---- */
+/* Falling snow over the top banner (a tiled, slowly scrolling flake pattern). */
+html[data-palette="christmas"] .hero::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0;
+  background-image:
+    radial-gradient(circle, #fff 0 1.3px, transparent 1.9px),
+    radial-gradient(circle, #fff 0 2.1px, transparent 2.7px);
+  background-size: 46px 52px, 78px 90px;
+  background-position: 0 0, 20px 30px;
+  opacity: .85;
+  animation: xmas-snow 26s linear infinite;
+}
+@keyframes xmas-snow { to { background-position: 0 520px, 20px 900px; } }
+
+/* Fairy lights along the bottom edge of the banner. */
+.xmas-lights { display: none; }
+html[data-palette="christmas"] .xmas-lights {
+  display: flex; justify-content: space-around; align-items: flex-start;
+  position: absolute; left: 0; right: 0; bottom: 0; height: 16px; padding: 0 10px;
+  pointer-events: none; z-index: 1;
+}
+html[data-palette="christmas"] .xmas-lights::before { /* the wire */
+  content: ""; position: absolute; left: 0; right: 0; top: 2px; height: 2px; background: rgba(20, 83, 45, .55);
+}
+html[data-palette="christmas"] .xmas-lights i {
+  position: relative; width: 8px; height: 10px; margin-top: 3px; border-radius: 50% 50% 45% 45%;
+  background: var(--c); box-shadow: 0 0 6px 1px var(--c);
+  animation: xmas-twinkle 2.4s ease-in-out infinite; animation-delay: var(--d);
+}
+@keyframes xmas-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+/* Santa hat on the ✓ logo and on the companion. */
+html[data-palette="christmas"] .logo { position: relative; }
+html[data-palette="christmas"] .logo::before,
+html[data-palette="christmas"] .pal-face::before {
+  content: ""; position: absolute; left: 4px; right: 4px; top: -11px; height: 10px;
+  background: #dc2626; clip-path: polygon(0 100%, 100% 100%, 85% 25%, 35% 0);
+}
+html[data-palette="christmas"] .logo::after,
+html[data-palette="christmas"] .pal-face::after {
+  content: ""; position: absolute; left: -3px; right: -3px; top: -3px; height: 5px;
+  background: #fff; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .08);
+}
+html[data-palette="christmas"] .pal-face::before { left: 5px; right: 5px; }
+
+/* Candy-cane touches: striped progress ring and level bars, and a snowy edge on cards. */
+html[data-palette="christmas"] .ring .bar { stroke: url(#candyStripe); }
+html[data-palette="christmas"] .pal-bar i,
+html[data-palette="christmas"] .joy-bar i {
+  background: repeating-linear-gradient(-45deg, #fff 0 5px, #c81d25 5px 10px);
+}
+html[data-palette="christmas"] .add-card,
+html[data-palette="christmas"] .task {
+  background-image: radial-gradient(circle at 50% 0, var(--snow) 0 6px, transparent 6.5px);
+  background-size: 18px 9px; background-repeat: repeat-x; background-position: 0 0;
+}
 
 @media (min-width: 600px) {
   .app { padding-top: 20px; }
