@@ -365,6 +365,7 @@
     }
     $('days').innerHTML = html;
     var a = addDays(first, 0), z = addDays(first, 6);
+    $('jumpDate').value = key(view);
     $('weekMonth').textContent = a.getMonth() === z.getMonth() ? MON[a.getMonth()] + ' ' + a.getFullYear() : MON[a.getMonth()] + ' / ' + MON[z.getMonth()] + ' ' + z.getFullYear();
   }
 
@@ -624,6 +625,21 @@
   // Falls back to the built-in parser above when it's off, offline, not set up, or anything goes wrong.
   var SMART = 'dailyjoy.smart', smartDown = false, smartBusy = false;
   function smartOn() { return lsGet(SMART) !== '0'; }
+  var SMARTNOTE = 'dailyjoy.smartNote';
+  // Shown once, before the first microphone use. "Keep it on" and "Turn it off" both start the microphone afterwards.
+  function smartNoteSheet() {
+    var html = '<h2>✨ Smart add</h2>' +
+      '<p class="muted">When you use the microphone, the sentence you say is sent to an AI to be understood and split into tasks. ' +
+      'To tell when you are changing a task, it also gets the titles and times of up to 30 of your open tasks. Nothing is stored. ' +
+      'Typed tasks never leave your phone.</p>' +
+      '<p class="muted">You can turn Smart add off any time in the menu. Then the microphone only uses the built-in parser on your phone.</p>' +
+      '<div class="sheet-actions"><button type="button" class="btn primary" id="snOn">Got it</button>' +
+      '<button type="button" class="btn" id="snOff">Turn Smart add off</button></div>';
+    openSheet(html, function () {
+      $('snOn').onclick = function () { lsSet(SMARTNOTE, '1'); closeSheet(); voiceAdd(); };
+      $('snOff').onclick = function () { lsSet(SMARTNOTE, '1'); lsSet(SMART, '0'); closeSheet(); say('Smart add is off. The built-in parser is used 👍'); voiceAdd(); };
+    });
+  }
   // Open (not done, not repeating) tasks, nearest first: the AI may say "I will pick up mom at 6" and change one of them.
   function openForSmart() {
     return tasks.filter(function (t) { return !t.Done && !t.Series; })
@@ -768,6 +784,8 @@
     if (!SR) { say('Voice isn’t supported in this browser. Use the 🎤 on your keyboard instead.'); return; }
     // Tapping the mic again while it listens cancels: what you said is thrown away and nothing is added.
     if (listening) { rec.cancelled = true; try { rec.abort(); } catch (e) { try { rec.stop(); } catch (e2) {} } return; }
+    // First time Smart add would be used: say plainly what is sent, once.
+    if (smartOn() && PUSH_SERVER && !lsGet(SMARTNOTE)) { smartNoteSheet(); return; }
     var input = $('newTitle'), prev = input.value, heard = '', full = '';
     try { rec = new SR(); } catch (e) { say('Voice isn’t available here 🎙️'); return; }
     var me = rec;
@@ -1995,6 +2013,8 @@
   $('prevWeek').onclick = function () { setView(addDays(view, -7)); };
   $('nextWeek').onclick = function () { setView(addDays(view, 7)); };
   $('title').onclick = function () { setView(today()); };
+  // Tap the month label to jump to any date (the real date input sits invisibly on top so iOS shows its picker).
+  $('jumpDate').addEventListener('change', function () { if (this.value) setView(parseKey(this.value)); });
 
   // swipe the hero left/right to change day; swiping on the row of week days changes the whole week
   (function () {
