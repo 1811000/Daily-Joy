@@ -585,7 +585,12 @@ textarea.field { resize: vertical; min-height: 84px; }
 .pal-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin: 12px 0 4px; }
 .mode-row { display: flex; gap: 8px; margin-top: 14px; }
 .mode-row .chip { flex: 1; justify-content: center; height: 36px; }
-.pal-sw .pal-new { position: absolute; top: 6px; right: 6px; padding: 2px 7px; border-radius: 999px; background: #15803d; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .3px; text-transform: uppercase; }
+.pal-new { padding: 2px 7px; border-radius: 999px; background: #15803d; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .3px; text-transform: uppercase; vertical-align: middle; }
+.pal-new.inline { padding: 1px 6px; margin-left: 4px; }
+.pal-sw .pal-new { position: absolute; top: 6px; right: 6px; }
+/* small green dot on ••• while a new theme is waiting */
+.icon-btn.has-new { position: relative; }
+.icon-btn.has-new::after { content: ''; position: absolute; top: 1px; right: 1px; width: 11px; height: 11px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 2px #fff; }
 .pal-sw { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px 10px; border: 0; border-radius: 16px; background: var(--soft); color: var(--text); font: inherit; cursor: pointer; }
 .pal-sw b { font-size: 13px; font-weight: 750; }
 .pal-sw .pal-dot { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; font-size: 22px; box-shadow: 0 4px 12px rgba(0,0,0,.18); }

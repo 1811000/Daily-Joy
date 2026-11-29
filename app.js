@@ -1318,7 +1318,7 @@
   }
   function optRow(a) {
     var it = mi(a);
-    return '<button type="button" class="opt" data-a="' + it[0] + '"><span class="oe">' + it[1] + '</span><span class="ol">' + it[2] + '</span><span class="os">' + it[3] + '</span></button>';
+    return '<button type="button" class="opt" data-a="' + it[0] + '"><span class="oe">' + it[1] + '</span><span class="ol">' + it[2] + (a === 'palette' && newThemePending() ? ' <span class="pal-new inline">New</span>' : '') + '</span><span class="os">' + it[3] + '</span></button>';
   }
   function optSection(title, acts) {
     return '<div class="section-h">' + title + '</div>' + acts.map(optRow).join('');
@@ -1967,6 +1967,9 @@
     });
   }
   // Themes sheet: tap a swatch to try it on the spot.
+  function newThemePending() { return PALETTES.some(function (p) { return p.isNew; }) && !lsGet(PALSEEN); }
+  // Dot on the ••• button while a New theme is waiting to be tried
+  function markNewTheme() { var b = $('menuBtn'); if (b) b.classList.toggle('has-new', newThemePending()); }
   function paletteSheet() {
     var html = '<h2>🎨 Themes</h2><p class="muted">Pick the colours of your Daily Joy. Each one has a light and a dark look. Choose which below.</p><div class="pal-grid" id="palGrid">' +
       PALETTES.map(function (p) {
@@ -1992,7 +1995,7 @@
           lsSet(PALKEY_THEME, x.dataset.v === 'candy' ? '' : x.dataset.v);
           // once a "New" theme has been chosen, its badge goes away for good
           if (PALETTES.some(function (q) { return q.isNew && q.id === x.dataset.v; })) {
-            lsSet(PALSEEN, '1');
+            lsSet(PALSEEN, '1'); markNewTheme();
             var nb = x.querySelector('.pal-new'); if (nb) nb.remove();
           }
           applyPalette(x.dataset.v); mark(); render();
@@ -2383,7 +2386,7 @@
   });
   $('bannerBtn').onclick = bringOverdue;
   $('themeBtn').onclick = function () { setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); };
-  $('menuBtn').onclick = menuSheet;
+  $('menuBtn').onclick = menuSheet; markNewTheme();
   $('backdrop').onclick = closeSheet;
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
   $('importFile').addEventListener('change', function () { if (this.files[0]) importTasks(this.files[0]); this.value = ''; });
