@@ -274,6 +274,8 @@
     bar.style.strokeDasharray = RING_C;
     bar.style.strokeDashoffset = RING_C * (1 - ratio);
     $('ringLabel').textContent = !total ? '✨' : (done === total ? '🎉' : Math.round(ratio * 100) + '%');
+    $('palBtn').dataset.total = total; $('palBtn').dataset.done = done;
+    renderPal(total, done);
 
     renderWeek();
     renderAddChips();
@@ -738,7 +740,7 @@
             }
             if (t.done === true) {
               // "I did it": mark the existing task done, like swiping it right.
-              old.Done = true;
+              old.Done = true; gameDone(old);
               finished.push(old.Title);
               return;
             }
@@ -836,11 +838,12 @@
       var chk = el && el.querySelector('.check');
       if (chk) { chk.classList.add('bump'); sparkle(chk, 16); }
       if (navigator.vibrate) navigator.vibrate(12);
-      var list = tasksOn(t.Date);
+      var list = tasksOn(t.Date), g = gameDone(t), special = gameText(g);
+      if (g.levelUp || g.badges.length) { confetti(); palHop(); }
       if (list.every(function (x) { return x.Done; })) {
         confetti();
-        say('🎉 All done for ' + friendly(parseKey(t.Date)) + '! You’re amazing!');
-      } else say(pick(CHEERS));
+        say('🎉 All done for ' + friendly(parseKey(t.Date)) + '! You’re amazing!' + (special ? ' ' + special : '') + xpTag(g));
+      } else say(special ? special + xpTag(g) : pick(CHEERS) + xpTag(g));
     }
     setTimeout(render, t.Done ? 220 : 0);
   }
@@ -1268,6 +1271,7 @@
       ['brief', '☀️', 'Morning briefing', lsGet(BRIEF) ? timeDisp(lsGet(BRIEF)) : 'Off'],
       ['wrap', '🌙', 'Evening wrap-up', lsGet(WRAP) ? timeDisp(lsGet(WRAP)) : 'Off'],
       ['recap', '📊', 'Weekly recap', 'See your week'],
+      ['joy', '🌟', 'Your Joy', 'Level ' + levelOf(game.xp) + ' · ' + Object.keys(game.badges).length + ' badges'],
       ['smart', '✨', 'Smart add (AI)', smartOn() ? 'On' : 'Off'],
       ['siri', '🗣️', 'Hey Siri, add a task', 'Set up'],
       ['testsound', '🔊', 'Test alarm sound', 'Plays a chime'],
@@ -1315,6 +1319,7 @@
             else if (a === 'tour') welcomeSheet();
             else if (a === 'brief' || a === 'wrap') timeSheet(a);
             else if (a === 'recap') recapSheet();
+            else if (a === 'joy') joySheet();
             else if (a === 'siri') siriSheet();
             else if (a === 'smart') {
               lsSet(SMART, smartOn() ? '0' : '1'); smartDown = false;
@@ -1701,7 +1706,7 @@
       b.onclick = function () {
         var a = b.dataset.a;
         delete snoozed[t.Id];
-        if (a === 'done') { var x = find(t.Id); if (x) { x.Done = true; save(); } say('Nice, done! ✅'); }
+        if (a === 'done') { var x = find(t.Id); var gd = null; if (x) { x.Done = true; save(); gd = gameDone(x); } say(gd && (gd.levelUp || gd.badges.length) ? gameText(gd) + xpTag(gd) : 'Nice, done! ✅' + (gd ? xpTag(gd) : '')); }
         else if (a === 's10' || a === 's60') {
           // Snoozing moves the task itself: 4:00 PM + 10 min = 4:10 PM (from now if that time already passed).
           var mins = a === 's10' ? 10 : 60, sx = find(t.Id);
@@ -1760,6 +1765,150 @@
     }
     return n;
   }
+
+  // ---------- Joy: XP, levels, badges and a little companion ----------
+  var GAME = 'dailyjoy.game', PALKEY = 'dailyjoy.pal';
+  var PALS = ['🐱', '🐶', '🐰', '🦊', '🐼', '🐥', '🦄', '🐢'];
+  var TITLES = ['Sprout', 'Joy Seeker', 'Spark', 'Go-Getter', 'Star', 'Trailblazer', 'Hero', 'Legend', 'Superstar', 'Joy Master'];
+  var BADGES = [
+    { id: 'first',   e: '🌱', n: 'First step',       d: 'Finish your first task',            ok: function (s) { return s.total >= 1; } },
+    { id: 't10',     e: '✅', n: 'Getting going',    d: 'Finish 10 tasks',                   ok: function (s) { return s.total >= 10; } },
+    { id: 't50',     e: '💪', n: 'On a roll',        d: 'Finish 50 tasks',                   ok: function (s) { return s.total >= 50; } },
+    { id: 't100',    e: '🏆', n: 'Centurion',        d: 'Finish 100 tasks',                  ok: function (s) { return s.total >= 100; } },
+    { id: 'day5',    e: '⚡', n: 'Power day',        d: 'Finish 5 tasks in one day',         ok: function (s) { return s.day >= 5; } },
+    { id: 'day10',   e: '🚀', n: 'Unstoppable',      d: 'Finish 10 tasks in one day',        ok: function (s) { return s.day >= 10; } },
+    { id: 'perfect', e: '🎉', n: 'Perfect day',      d: 'Finish everything planned for a day', ok: function (s) { return s.perfect >= 1; } },
+    { id: 'p5',      e: '🌈', n: 'Five perfect days', d: 'Have 5 perfect days',              ok: function (s) { return s.perfect >= 5; } },
+    { id: 'streak3', e: '🔥', n: '3 days in a row',  d: 'Perfect days 3 in a row',           ok: function (s) { return s.streak >= 3; } },
+    { id: 'streak7', e: '☄️', n: 'A full week',      d: 'Perfect days 7 in a row',           ok: function (s) { return s.streak >= 7; } },
+    { id: 'streak30', e: '🌟', n: 'Monthly star',    d: 'Perfect days 30 in a row',          ok: function (s) { return s.streak >= 30; } },
+    { id: 'high5',   e: '🎯', n: 'Big hitter',       d: 'Finish 5 high-priority tasks',      ok: function (s) { return s.high >= 5; } },
+    { id: 'early',   e: '🌅', n: 'Early bird',       d: 'Finish a task before 8 am',         ok: function (s) { return s.hour >= 0 && s.hour < 8; } },
+    { id: 'owl',     e: '🦉', n: 'Night owl',        d: 'Finish a task after 10 pm',         ok: function (s) { return s.hour >= 22; } },
+    { id: 'lv5',     e: '👑', n: 'Level 5',          d: 'Reach level 5',                     ok: function (s) { return s.level >= 5; } }
+  ];
+  var palMood = { e: '✨', line: '', sleepy: false };
+  function lvlStart(L) { return 25 * (L - 1) * L; }   // level 2 at 50 XP, 3 at 150, 4 at 300, 5 at 500 ...
+  function levelOf(xp) { var L = 1; while (xp >= lvlStart(L + 1)) L++; return L; }
+  function levelTitle(L) { return TITLES[Math.min(L - 1, TITLES.length - 1)]; }
+  function palChoice() { var p = lsGet(PALKEY); return PALS.indexOf(p) >= 0 ? p : PALS[0]; }
+  function saveGame() { try { localStorage.setItem(GAME, JSON.stringify(game)); } catch (e) {} }
+  function gameStats(day, hour) {
+    return { total: game.total, high: game.high, perfect: game.perfect, day: day, streak: streakCount(), level: levelOf(game.xp), hour: hour };
+  }
+  function checkBadges(s, silent) {
+    var got = [];
+    BADGES.forEach(function (b) {
+      if (!game.badges[b.id] && b.ok(s)) { game.badges[b.id] = key(today()); if (!silent) got.push(b); }
+    });
+    return got;
+  }
+  function loadGame() {
+    var g = {}, fresh = false;
+    try { g = JSON.parse(localStorage.getItem(GAME) || ''); } catch (e) { g = null; }
+    if (!g || typeof g !== 'object' || Array.isArray(g)) { g = {}; fresh = true; }
+    g.xp = Math.max(0, +g.xp || 0); g.total = Math.max(0, +g.total || 0); g.high = Math.max(0, +g.high || 0); g.perfect = Math.max(0, +g.perfect || 0);
+    g.paid = (g.paid && typeof g.paid === 'object' && !Array.isArray(g.paid)) ? g.paid : {};
+    g.badges = (g.badges && typeof g.badges === 'object' && !Array.isArray(g.badges)) ? g.badges : {};
+    game = g;
+    if (fresh) {
+      // First time: give credit for everything already finished, quietly.
+      var perDay = {}, bestDay = 0;
+      tasks.forEach(function (t) {
+        if (!t.Done) return;
+        game.paid[t.Id + '|' + t.Date] = 1;
+        game.xp += 5 + 5 * Math.max(0, Math.min(2, +t.Priority || 0)); game.total++;
+        if (t.Priority === 2) game.high++;
+        perDay[t.Date] = (perDay[t.Date] || 0) + 1;
+      });
+      Object.keys(perDay).forEach(function (k) {
+        if (perDay[k] > bestDay) bestDay = perDay[k];
+        if (allDone(tasksOn(k))) { game.paid['day|' + k] = 1; game.xp += 25; game.perfect++; }
+      });
+      checkBadges(gameStats(bestDay, -1), true);
+      saveGame();
+    }
+    return g;
+  }
+  // A task was just finished: pay out XP once per task, check for a level-up and new badges.
+  function gameDone(t) {
+    var out = { xp: 0, levelUp: 0, badges: [], perfect: false };
+    var k = t.Id + '|' + t.Date;
+    if (game.paid[k]) return out;
+    game.paid[k] = 1;
+    var keys = Object.keys(game.paid);
+    if (keys.length > 1500) keys.slice(0, keys.length - 1500).forEach(function (x) { delete game.paid[x]; });
+    var before = levelOf(game.xp), gain = 5 + 5 * Math.max(0, Math.min(2, +t.Priority || 0));
+    game.total++;
+    if (t.Priority === 2) game.high++;
+    var list = tasksOn(t.Date);
+    if (allDone(list) && !game.paid['day|' + t.Date]) { game.paid['day|' + t.Date] = 1; game.perfect++; gain += 25; out.perfect = true; }
+    game.xp += gain; out.xp = gain;
+    var after = levelOf(game.xp);
+    if (after > before) out.levelUp = after;
+    var day = list.filter(function (x) { return x.Done; }).length;
+    out.badges = checkBadges(gameStats(day, new Date().getHours()), false);
+    saveGame();
+    return out;
+  }
+  // The special part of the toast (level-up / new badge), or '' when there is nothing special.
+  function gameText(g) {
+    var parts = [];
+    if (g.levelUp) parts.push('⬆️ Level ' + g.levelUp + ': ' + levelTitle(g.levelUp) + '!');
+    g.badges.forEach(function (b) { parts.push('🏅 ' + b.n); });
+    return parts.join(' · ');
+  }
+  function xpTag(g) { return g.xp ? ' +' + g.xp + ' XP' : ''; }
+  function palHop() {
+    var f = $('palFace'); if (!f) return;
+    f.classList.remove('hop'); void f.offsetWidth; f.classList.add('hop');
+  }
+  function renderPal(total, done) {
+    if (!game) return;
+    var L = levelOf(game.xp), a = lvlStart(L), b = lvlStart(L + 1);
+    var mood, line;
+    if (!total) { mood = '💤'; line = 'Zzz… add a task to wake me up!'; }
+    else if (done === total) { mood = '🎉'; line = 'We did it! What a day!'; }
+    else if (!done) { mood = '👀'; line = 'Ready when you are. Let’s go!'; }
+    else { mood = '✨'; line = done + ' down, ' + (total - done) + ' to go. Keep going!'; }
+    palMood = { e: mood, line: line, sleepy: !total };
+    var f = $('palFace');
+    f.innerHTML = palChoice() + '<sup>' + mood + '</sup>';
+    f.classList.toggle('sleepy', !total);
+    $('palLvl').textContent = 'Lv ' + L + ' · ' + levelTitle(L);
+    $('palFill').style.width = Math.round((game.xp - a) / (b - a) * 100) + '%';
+  }
+  function joySheet() {
+    var L = levelOf(game.xp), a = lvlStart(L), b = lvlStart(L + 1);
+    var earned = BADGES.filter(function (x) { return game.badges[x.id]; }).length;
+    var html = '<h2>🌟 Your Joy</h2><div class="joy-top"><div class="joy-pal" id="joyPal">' + palChoice() + '<sup>' + palMood.e + '</sup></div>' +
+      '<div class="joy-lv"><b>Level ' + L + ' · ' + levelTitle(L) + '</b><div class="joy-bar"><i style="width:' + Math.round((game.xp - a) / (b - a) * 100) + '%"></i></div>' +
+      '<small class="muted">' + (b - game.xp) + ' XP to level ' + (L + 1) + ' · ' + game.xp + ' XP in total</small></div></div>' +
+      '<p class="muted">' + esc(palMood.line) + '</p>' +
+      '<h3>Pick your companion</h3><div class="seg joy-pick" id="joyPick">' +
+      PALS.map(function (p) { return '<button type="button" data-v="' + p + '" aria-label="Companion ' + p + '">' + p + '</button>'; }).join('') + '</div>' +
+      '<h3>Badges · ' + earned + ' of ' + BADGES.length + '</h3><div class="badges">' +
+      BADGES.map(function (x) {
+        var on = !!game.badges[x.id];
+        return '<div class="bdg' + (on ? '' : ' lock') + '"><span class="be">' + x.e + '</span><span><b>' + esc(x.n) + '</b><small>' + esc(x.d) + '</small></span></div>';
+      }).join('') + '</div>' +
+      '<h3>How it works</h3><p class="muted">Every finished task earns XP: 5 for low, 10 for normal and 15 for high priority. A perfect day (everything done) adds a 25 XP bonus. Your level and badges stay on this phone.</p>' +
+      '<div class="sheet-actions"><button type="button" class="btn primary" id="joyOk">Done</button></div>';
+    openSheet(html, function (s) {
+      function mark() { s.querySelectorAll('#joyPick button').forEach(function (x) { x.classList.toggle('on', x.dataset.v === palChoice()); }); }
+      s.querySelectorAll('#joyPick button').forEach(function (x) {
+        x.onclick = function () {
+          lsSet(PALKEY, x.dataset.v); mark();
+          $('joyPal').innerHTML = x.dataset.v + '<sup>' + palMood.e + '</sup>';
+          renderPal(+$('palBtn').dataset.total || 0, +$('palBtn').dataset.done || 0); palHop();
+        };
+      });
+      $('joyOk').onclick = closeSheet;
+      mark();
+    });
+  }
+  var game = null;
+  game = loadGame();
 
   // Extra notifications for the push server: morning briefing, evening wrap-up, repeat nags.
   function extraReminders(now) {
@@ -2013,6 +2162,7 @@
   $('prevWeek').onclick = function () { setView(addDays(view, -7)); };
   $('nextWeek').onclick = function () { setView(addDays(view, 7)); };
   $('title').onclick = function () { setView(today()); };
+  $('palBtn').onclick = joySheet;
   // Tap the month label to jump to any date (the real date input sits invisibly on top so iOS shows its picker).
   $('jumpDate').addEventListener('change', function () { if (this.value) setView(parseKey(this.value)); });
 
