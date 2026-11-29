@@ -364,6 +364,8 @@
         (list.length ? '<span class="dot' + (allDone ? ' done' : '') + '"></span>' : '') + '</button>';
     }
     $('days').innerHTML = html;
+    var a = addDays(first, 0), z = addDays(first, 6);
+    $('weekMonth').textContent = a.getMonth() === z.getMonth() ? MON[a.getMonth()] + ' ' + a.getFullYear() : MON[a.getMonth()] + ' / ' + MON[z.getMonth()] + ' ' + z.getFullYear();
   }
 
   function renderCats(dayTasks) {
@@ -608,7 +610,7 @@
     if (filter === 'done') filter = 'all';
     if (catFilter) catFilter = null;
     render();
-    sparkle(typed ? document.querySelector('.add-btn') : $('micBtn'), 14);
+    sparkle(typed ? document.querySelector('.add-btn') : $('fabMic'), 14);
     var msg;
     if (added.length === 1) {
       var a = added[0];
@@ -742,7 +744,7 @@
         if (filter === 'done') filter = 'all';
         if (catFilter) catFilter = null;
         closeSheet(); render();
-        sparkle(typed ? document.querySelector('.add-btn') : $('micBtn'), 14);
+        sparkle(typed ? document.querySelector('.add-btn') : $('fabMic'), 14);
         var msg = added.length === 0 ? '' : added.length === 1 ? 'Added ' + added[0] + '.' : 'Added ' + added.length + ' tasks: ' + added.join(', ') + '.';
         if (updated.length) msg += (msg ? ' ' : '') + 'Updated ' + updated.join(', ') + '.';
         if (removed.length) msg += (msg ? ' ' : '') + 'Deleted ' + removed.join(', ') + '.';
@@ -755,7 +757,7 @@
   }
   function setMic(on) {
     // Both mic buttons (the add-box one and the floating one) show the same state.
-    [$('micBtn'), $('fabMic')].forEach(function (b) {
+    [$('fabMic')].forEach(function (b) {
       if (!b) return;
       b.classList.toggle('listening', on);
       b.setAttribute('aria-label', on ? 'Cancel listening' : 'Add by voice');
@@ -1842,7 +1844,7 @@
     var fav = Object.keys(cats).sort(function (a, b) { return cats[b] - cats[a]; })[0];
     return { total: total, best: best && best.n ? best : null, fav: fav ? cat(fav) : null };
   }
-  function mondayOf(d) { return addDays(d, -((d.getDay() + 6) % 7)); }
+  function mondayOf(d) { return addDays(d, -((d.getDay() + 1) % 7)); }   // the week now starts on Saturday (the name is kept for the callers)
   function recapSheet(mon) {
     mon = mon || mondayOf(today());
     var st = weekStats(mon), thisWeek = key(mon) === key(mondayOf(today()));
@@ -1859,8 +1861,9 @@
   }
   function recapDue() {
     var now = new Date(), dow = now.getDay(), mon;
-    if (dow === 0 && now.getHours() >= 18) mon = mondayOf(today());
-    else if (dow === 1) mon = addDays(mondayOf(today()), -7);
+    // The week runs Saturday to Friday: this week's recap on Friday evening, last week's on Saturday.
+    if (dow === 5 && now.getHours() >= 18) mon = mondayOf(today());
+    else if (dow === 6) mon = addDays(mondayOf(today()), -7);
     else return null;
     return lsGet(RECAPSHOWN) === key(mon) ? null : mon;
   }
@@ -1980,7 +1983,6 @@
   $('addForm').addEventListener('submit', addTask);
   // No pinch zoom (iPhone sends these gesture events for a pinch).
   ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (ev) { document.addEventListener(ev, function (e) { e.preventDefault(); }); });
-  $('micBtn').onclick = voiceAdd;
   $('fabMic').onclick = voiceAdd;
   $('catChip').onclick = function () { catSheet(newCat, function (v) { newCat = v; renderAddChips(); }); };
   $('repChip').onclick = function () { repeatSheet(newRepeat, function (v) { newRepeat = v; renderAddChips(); }); };
