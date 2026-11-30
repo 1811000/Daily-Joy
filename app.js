@@ -1002,14 +1002,6 @@
       tasks.forEach(function (t) { if (t.Date === vk && !t.Done) t.Date = nk; });
     });
   }
-  function clearDone() {
-    var vk = key(view);
-    var count = tasksOn(vk).filter(function (t) { return t.Done; }).length;
-    if (!count) { say('No finished tasks to clear'); return; }
-    withUndo('Cleared ' + count + ' done task' + (count > 1 ? 's' : '') + ' 🧹', function () {
-      tasks = tasks.filter(function (t) { return !(t.Date === vk && t.Done); });
-    });
-  }
 
   // Changing day slides the list in from the side you moved towards.
   function setView(d) {
@@ -1823,7 +1815,6 @@
       case 'search': return [a, '🔍', 'Search', 'Tasks, notes, ideas'];
       case 'today': return [a, '☀️', 'Jump to today', ''];
       case 'move': return [a, '➡️', 'Move unfinished to tomorrow', ''];
-      case 'clear': return [a, '🧹', 'Clear done tasks', ''];
       case 'trash': return [a, '♻️', 'Recently removed', trashCount() ? trashCount() + (trashCount() === 1 ? ' task' : ' tasks') : 'Get tasks back'];
       case 'recap': return [a, '📊', 'Weekly recap', 'See your week'];
       case 'joy': return [a, '🌟', 'Your Joy', 'Level ' + levelOf(game.xp) + ' · ' + Object.keys(game.badges).length + ' badges'];
@@ -1917,7 +1908,7 @@
   function menuSheet() {
     var html = '<h2>⚙️ Settings</h2><div class="opts">' +
       optSection('Appearance', ['palette']) +
-      optSection('Quick actions', ['search', 'today', 'move', 'clear', 'trash', 'someday']) +
+      optSection('Quick actions', ['search', 'today', 'move', 'trash', 'someday']) +
       optSection('Your progress', ['recap', 'joy']) +
       optSection('Preferences', ['smart', 'reminders', 'backup', 'more']) +
       '</div><p class="muted">Smart add sends only the sentence you typed or said to the Daily Joy server, which turns it into tasks. Turn it off to use the built-in parser only.</p>';
@@ -1944,7 +1935,6 @@
     setTimeout(function () {
       if (a === 'today') setView(today());
       else if (a === 'move') moveUnfinished();
-      else if (a === 'clear') clearDone();
       else if (a === 'alarm') {
         alarmOn = !alarmOn;
         try { localStorage.setItem(ALARM, alarmOn ? '1' : '0'); } catch (e) {}
