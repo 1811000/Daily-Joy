@@ -942,9 +942,26 @@
       });
       html += '</div>' + (list.length > 60 ? '<p class="muted">…and ' + (list.length - 60) + ' more.</p>' : '');
     }
-    html += '<div class="sheet-actions">' + (list.length ? '<button type="button" class="btn primary" id="trAll">Restore all</button>' : '') + '<button type="button" class="btn soft" id="trBack">‹ Settings</button></div>';
+    html += '<div class="sheet-actions">' + (list.length ? '<button type="button" class="btn primary" id="trAll">Restore all</button>' : '') + '<button type="button" class="btn soft" id="trBack">‹ Settings</button></div>' +
+      (list.length ? '<button type="button" class="btn danger tr-wipe" id="trWipe">🗑️ Delete all forever</button>' : '');
     openSheet(html, function (s) {
       $('trBack').onclick = menuSheet;
+      // Permanent delete: the first tap asks, the second tap (within 5 seconds) does it. There is no way back from this.
+      if ($('trWipe')) {
+        var armed = 0, timer = null, wipe = $('trWipe');
+        wipe.onclick = function () {
+          if (!armed) {
+            armed = 1; wipe.textContent = 'Tap again to delete ' + list.length + ' forever';
+            wipe.classList.add('armed');
+            timer = setTimeout(function () { armed = 0; wipe.textContent = '🗑️ Delete all forever'; wipe.classList.remove('armed'); }, 5000);
+            return;
+          }
+          clearTimeout(timer);
+          saveTrash([]);
+          say('Deleted ' + list.length + ' task' + (list.length === 1 ? '' : 's') + ' forever 🗑️');
+          trashSheet();
+        };
+      }
       s.querySelectorAll('.sr-row').forEach(function (b) {
         b.onclick = function () {
           var rec = list[+b.dataset.i], t = rec && trashRestore(rec);
@@ -1852,6 +1869,7 @@
     switch (a) {
       case 'palette': return [a, '🎨', 'Themes', paletteObj().n + ' · ' + (savedTheme() === 'dark' ? 'Dark' : savedTheme() === 'light' ? 'Light' : 'Auto')];
       case 'someday': return [a, '', 'Someday', someday.length ? someday.length + (someday.length === 1 ? ' idea' : ' ideas') : 'For one day'];
+      case 'upcoming': var upN = upcomingList().length; return [a, '🗓️', 'Coming up', upN ? upN + (upN === 1 ? ' task' : ' tasks') : 'Nothing yet'];
       case 'search': return [a, '🔍', 'Search', 'Tasks, notes, ideas'];
       case 'today': return [a, '☀️', 'Jump to today', ''];
       case 'move': return [a, '➡️', 'Move unfinished to tomorrow', ''];
@@ -1945,10 +1963,59 @@
     });
   }
 
+  // ---------- Coming up: every unfinished task from today onward ----------
+  // A repeating task is shown once (its next day), with a note, so it doesn't flood the list.
+  function upcomingList() {
+    var tk = key(today()), seen = {};
+    return tasks.filter(function (t) { return !t.Done && t.Date >= tk; })
+      .sort(function (a, b) {
+        if (a.Date !== b.Date) return a.Date < b.Date ? -1 : 1;
+        var at = a.Time || '99:99', bt = b.Time || '99:99';
+        return at < bt ? -1 : at > bt ? 1 : 0;
+      })
+      .filter(function (t) {
+        if (!t.Series) return true;
+        if (seen[t.Series]) return false;
+        seen[t.Series] = true; return true;
+      });
+  }
+  function upcomingSheet() {
+    var list = upcomingList(), tk = key(today());
+    var html = '<h2>🗓️ Coming up</h2>';
+    if (!list.length) {
+      html += '<p class="muted sd-empty">Nothing planned yet. Add a task for another day and it will show up here.</p>';
+    } else {
+      var shown = list.slice(0, 150), last = '';
+      html += '<p class="muted">' + list.length + (list.length === 1 ? ' task' : ' tasks') + ' planned from today. Tap a day to open it, or a task to edit it.</p>';
+      shown.forEach(function (t, i) {
+        if (t.Date !== last) {
+          last = t.Date;
+          html += '<button type="button" class="section-h late-day" data-d="' + t.Date + '">' + esc(friendly(parseKey(t.Date))) + ' ›</button>';
+        }
+        var c = cat(t.Category), bits = [];
+        if (t.Time) bits.push(timeDisp(t.Time));
+        if (t.Repeat && REPEAT[t.Repeat]) bits.push('🔁 ' + REPEAT[t.Repeat].name);
+        html += '<button type="button" class="sr-row" data-id="' + esc(String(t.Id)) + '" style="--cc:' + c.color + '"><span class="sr-t">' + c.emoji + ' ' + esc(t.Title) + '</span>' +
+          (bits.length ? '<span class="sr-s">' + esc(bits.join(' · ')) + '</span>' : '') + '</button>';
+      });
+      if (list.length > shown.length) html += '<p class="muted">…and ' + (list.length - shown.length) + ' more further ahead.</p>';
+    }
+    html += '<div class="sheet-actions"><button type="button" class="btn soft" id="upBack">‹ Settings</button></div>';
+    openSheet(html, function (s) {
+      s.querySelectorAll('.late-day').forEach(function (b) {
+        b.onclick = function () { var d = b.dataset.d; closeSheet(); setView(parseKey(d)); };
+      });
+      s.querySelectorAll('.sr-row').forEach(function (b) {
+        b.onclick = function () { editSheet(b.dataset.id); };
+      });
+      $('upBack').onclick = menuSheet;
+    });
+  }
+
   function menuSheet() {
     var html = '<h2>⚙️ Settings</h2><div class="opts">' +
       optSection('Appearance', ['palette']) +
-      optSection('Quick actions', ['search', 'today', 'move', 'trash', 'someday']) +
+      optSection('Quick actions', ['upcoming', 'search', 'today', 'move', 'trash', 'someday']) +
       optSection('Your progress', ['recap', 'joy']) +
       optSection('Preferences', ['smart', 'reminders', 'backup', 'more']) +
       '</div><p class="muted">Smart add sends only the sentence you typed or said to the Daily Joy server, which turns it into tasks. Turn it off to use the built-in parser only.</p>';
@@ -1961,6 +2028,7 @@
     if (a === 'someday') { somedaySheet(); return; }
     if (a === 'trash') { trashSheet(); return; }
     if (a === 'search') { searchSheet(); return; }
+    if (a === 'upcoming') { upcomingSheet(); return; }
     if (a === 'reminders') { groupSheet('🔔 Reminders', '', ['alarm', 'push', 'brief', 'wrap', 'testsound']); return; }
     if (a === 'backup') { groupSheet('📦 Backup', 'Your tasks are saved on this device only. Use Export and Import to move them to another phone or to the Daily Joy PC app (its file is <b>%APPDATA%\\DailyTasks\\tasks.json</b>).', ['export', 'import']); return; }
     if (a === 'more') { groupSheet('⚙️ More settings', '', ['name', 'lang', 'tour']); return; }

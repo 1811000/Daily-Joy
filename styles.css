@@ -511,6 +511,8 @@ textarea.field { resize: vertical; min-height: 84px; }
 .sheet .field + .muted { margin-top: 10px; }
 .sheet-actions .btn { flex: 1; }
 .sheet-actions .btn.danger { flex: 0 0 auto; }
+.tr-wipe { display: block; width: 100%; margin-top: 10px; }
+.tr-wipe.armed { background: var(--danger); color: #fff; }
 .muted { color: var(--sub); font-size: 13.5px; }
 /* Search sheet */
 #srOut .section-h { margin-top: 14px; }
