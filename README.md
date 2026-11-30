@@ -29,6 +29,8 @@ A free to-do app and reminder that installs on your iPhone Home Screen. No App S
 - **Daily rhythm.** Morning briefing, evening wrap-up and a weekly recap.
 - **Friendly start.** A welcome screen asks for your name, then a short tour shows the basics. You can replay it any time from the menu.
 - **Search.** Find any task, note, Someday idea or Dreams done from Menu > Search.
+- **Coming up.** See all your future tasks in one list from Menu > Coming up.
+- **Recently removed.** Deleted tasks are kept for 30 days. Bring them back from Menu > Recently removed, even if you missed the Undo button.
 - **Tidy list.** Finished tasks sit in a "Done" section you can fold away with one tap, and an add bar slides up at the bottom when you scroll down a long day.
 - **Your data, your phone.** Light and dark themes, a voice language option, calendar sharing, and export/import of a `.json` backup (it also carries your level, badges and theme).
 
@@ -66,8 +68,11 @@ A printable version of these steps is in [docs/Daily-Joy-iPhone-Install-Guide.pd
 | Pin it to the top (Top 3) | Swipe it right. Swipe right again to unpin. |
 | Move it to another day | Tap the task and pick the day. |
 | Change time, notes, repeat or category | Tap the task. |
+| Repeat a task | Pick Daily, Weekdays, Weekly, Every 2 weeks or Monthly in the Repeat chip, or just type *"Bins every other Monday"*, *"Dentist fortnightly"* or *"Gym every day"*. |
+| Catch up on tasks left from earlier days | Tap **Review** on the "unfinished tasks from earlier days" banner. Tap a day to open it, tap a task to bring just that one to today, or tap **Bring all to today**. |
 | Move everything unfinished to tomorrow | Menu > Move unfinished to tomorrow. |
-| Clear finished tasks | Menu > Clear done tasks. |
+| Get back a deleted task | Menu > Recently removed. Tap a task to restore it, or **Restore all**. Kept for 30 days. To erase them for good, tap **Delete all forever** (it asks you to tap twice). |
+| See everything coming up | Menu > Coming up. Every unfinished task from today onward, grouped by day. Tap a day to open it, or a task to edit it. A repeating task is listed once, with its repeat. |
 | Find a task, note or idea | Menu > Search. Type a few letters. |
 | See your week | Menu > Weekly recap. |
 | Replay the tour | Menu > Welcome tour. |
@@ -124,7 +129,7 @@ docs/                 install guide pictures and PDF
 ```
 
 - **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
-- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26au` to `dailyjoy-v26av`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
+- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26bb` to `dailyjoy-v26bc`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
 - **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
 
 ---
