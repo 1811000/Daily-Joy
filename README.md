@@ -23,6 +23,9 @@ A free to-do app and reminder that installs on your iPhone Home Screen. No App S
 - **Reminders and alarms.** An alarm card with a chime appears when a task is due.
 - **Alerts when the app is closed.** Optional push notifications (see [Alerts](#alerts-when-the-app-is-closed)).
 - **Keep reminding.** Tap the bell on a task and it keeps nudging you until you finish it.
+- **Someday.** A separate place for things you want to do *one day*, so they stay out of your daily plan (see [Someday](#someday)).
+- **Your Joy.** Finish tasks to earn XP, level up, collect badges and grow a little companion that cheers you on.
+- **Themes.** Seven colour themes (Candy, Ocean, Forest, Sunset, Lavender, Mono and Christmas), each with light and dark.
 - **Daily rhythm.** Morning briefing, evening wrap-up and a weekly recap.
 - **Friendly start.** A welcome screen asks for your name, then a short tour shows the basics. You can replay it any time from the menu.
 - **Hey Siri, add a task.** Add tasks by voice with a Shortcut (needs the optional server).
@@ -66,7 +69,23 @@ A printable version of these steps is in [docs/Daily-Joy-iPhone-Install-Guide.pd
 | See your week | Menu > Weekly recap. |
 | Replay the tour | Menu > Welcome tour. |
 | Check the alarm sound | Menu > Test alarm sound. |
-| Back up or move your tasks | Menu > Export tasks / Import tasks. |
+| Save an idea for one day | Say or type *"someday learn guitar"* (or *"one day visit Japan in March"*), or open Menu > Someday. |
+| Move a task to Someday | Tap the task, then **Move to Someday**. |
+| Change the colours | Menu > Themes. |
+| See your level and badges | Tap the level bar under your name, or Menu > Your Joy. |
+| Back up or move your tasks | Menu > Backup > Export / Import. |
+
+## Someday
+
+Someday holds the things you want to do *one day*. They never appear in your daily plan until you choose to plan them.
+
+- **Add an idea.** Open Menu > Someday and type it, or just say or type *"someday ..."* or *"one day ..."* anywhere you add tasks. Add *"by March"* or *"in June"* to give it a "maybe by" month. You can also pick the month from a dropdown.
+- **Grouped by category.** Ideas sit in collapsible groups, with chips at the top to filter by category.
+- **Notes.** Tap an idea to rename it, change its category or priority, set the month, or add notes.
+- **Swipe.** Swipe right to plan it for a day (today or another). Swipe left to delete it (with Undo).
+- **Reorder.** Drag the grip to put ideas in your own order within a category (for ideas with no month).
+- **Tick it off.** Finished ideas move to the **Dreams done** history.
+- **In your briefing.** If some ideas are marked "maybe by" this month, the morning briefing tells you how many.
 
 ## Alerts when the app is closed
 
@@ -83,7 +102,7 @@ The server code is in [`push-server/`](push-server/). Follow [push-server/README
 - **Privacy:** tasks are stored on your phone only. If you turn on alerts, the server sees just the reminder titles and times for your own phone, and nothing else. Typed tasks always use the built-in parser on your phone. With Smart add on, the sentence you speak with the microphone, plus the titles and times of up to 30 of your open tasks (so it can tell when you are changing one), are sent through the server to an AI model to be understood, and are not stored. You can turn Smart add off in the menu.
 - **iPhone limits:** iOS does not allow buttons inside notifications, widgets, or vibration from web apps. Sounds play only after you have touched the screen.
 - **Updates:** when a new version is published, the app shows "A new version is ready". Tap it to update. Your tasks stay.
-- **Moving to a new phone:** use Menu > Export tasks, then Import tasks on the new phone.
+- **Moving to a new phone:** use Menu > Backup > Export, then Import on the new phone. The backup holds your tasks, your Someday ideas and your Dreams done history. It does not include your level, badges or theme, so those start fresh on the new phone.
 
 ## For the developer
 
@@ -102,7 +121,7 @@ docs/                 install guide pictures and PDF
 ```
 
 - **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
-- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26o` to `dailyjoy-v26p`) so phones pick up the new copy.
+- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26as` to `dailyjoy-v26at`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
 - **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
 
 ---
