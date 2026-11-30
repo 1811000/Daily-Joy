@@ -1363,6 +1363,17 @@
     return { Id: d.Id, Title: d.Title, Notes: '', Date: d.Done, Time: '', Priority: 1, Done: true, Created: 0,
              Category: d.Category, Someday: true, MaybeBy: '' };
   }
+  // A plain dropdown (this month and the next four years). Phone month pickers are unreliable, a select always works.
+  function monthSelect(id, cur) {
+    var t = today(), y = t.getFullYear(), m = t.getMonth(), opts = [];
+    for (var i = 0; i < 48; i++) {
+      var yy = y + Math.floor((m + i) / 12), mm = (m + i) % 12;
+      opts.push(yy + '-' + pad(mm + 1));
+    }
+    if (cur && opts.indexOf(cur) < 0) opts.unshift(cur);   // an older month that is already saved
+    return '<select class="field" id="' + id + '" aria-label="Maybe by month"><option value="">Any time</option>' +
+      opts.map(function (v) { return '<option value="' + v + '">' + MON[+v.slice(5, 7) - 1] + ' ' + v.slice(0, 4) + '</option>'; }).join('') + '</select>';
+  }
   function monthLabel(m) { return MON[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4); }
   // "Maybe by" ideas first (soonest first), then the rest in their own order (drag to change it), then the order they were added.
   function sdSort(a, b) {
@@ -1470,7 +1481,7 @@
       '<input class="field" id="sdTitle" maxlength="200" placeholder="Add something for one day…" aria-label="New idea">' +
       '<div class="row sd-add"><label class="sd-lab">Category<select class="field" id="sdCat">' +
         CATS.map(function (c) { return '<option value="' + c.key + '">' + c.emoji + ' ' + c.name + '</option>'; }).join('') + '</select></label>' +
-        '<label class="sd-lab">Maybe by (optional)<input class="field" type="month" id="sdMonth"></label></div>' +
+        '<label class="sd-lab">Maybe by (optional)' + monthSelect('sdMonth', keep ? keep.m : '') + '</label></div>' +
       '<button type="button" class="btn primary cal-btn" id="sdAdd">Add to Someday</button>' +
       chips +
       (groups || '<p class="muted sd-empty">Nothing here yet. Add something you’d love to do one day.</p>') +
@@ -1629,8 +1640,7 @@
         CATS.map(function (c) { return '<button type="button" data-v="' + c.key + '" style="--sc:' + c.color + '">' + c.emoji + ' ' + c.name + '</button>'; }).join('') + '</div>' +
       '<h3>Priority</h3><div class="seg" id="sdePrio">' +
         PRIOS.map(function (p, i) { return '<button type="button" data-v="' + i + '" style="--sc:' + p.color + '">' + p.emoji + ' ' + p.name + '</button>'; }).join('') + '</div>' +
-      '<h3>Maybe by (optional)</h3><div class="row"><input class="field" type="month" id="sdeMonth" aria-label="Maybe by month">' +
-        '<button type="button" class="btn ghost small" id="sdeNoMonth" style="flex:0 0 auto">No month</button></div>' +
+      '<h3>Maybe by (optional)</h3>' + monthSelect('sdeMonth', it.MaybeBy) +
       '<h3>Notes</h3><textarea class="field" id="sdeNotes" placeholder="Anything to remember?">' + esc(it.Notes) + '</textarea>' +
       '<div class="sheet-actions"><button type="button" class="btn danger" id="sdeDel" aria-label="Delete">🗑️</button>' +
         '<button type="button" class="btn soft" id="sdeCancel">Cancel</button>' +
@@ -1643,7 +1653,6 @@
       $('sdeMonth').value = it.MaybeBy;
       s.querySelectorAll('#sdeCat button').forEach(function (b) { b.onclick = function () { d.Category = b.dataset.v; sync(); }; });
       s.querySelectorAll('#sdePrio button').forEach(function (b) { b.onclick = function () { d.Priority = +b.dataset.v; sync(); }; });
-      $('sdeNoMonth').onclick = function () { $('sdeMonth').value = ''; };
       $('sdeCancel').onclick = function () { somedaySheet(); };
       var armed = false, armTimer = null;
       $('sdeDel').onclick = function () {
