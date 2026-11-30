@@ -84,7 +84,7 @@
         <div id="streak" class="streak" hidden></div>
         <button type="button" id="palBtn" class="pal" aria-label="Your level, badges and companion"><span id="palFace" class="pal-face"></span><span class="pal-info"><b id="palLvl"></b><span class="pal-bar"><i id="palFill"></i></span></span></button>
       </div>
-      <div class="ring" aria-hidden="true">
+      <div class="ring" id="ringBtn" role="button" tabindex="0" aria-label="Your level and badges">
         <svg viewBox="0 0 84 84" width="84" height="84">
           <defs><pattern id="candyStripe" patternUnits="userSpaceOnUse" width="10" height="10" patternTransform="rotate(45)"><rect width="5" height="10" fill="#ffffff"/><rect x="5" width="5" height="10" fill="#c81d25"/></pattern></defs>
           <circle class="track" cx="42" cy="42" r="35" fill="none" stroke-width="8"/>
@@ -148,6 +148,11 @@
   </main>
 </div>
 
+<form id="stickyAdd" class="sticky-add" autocomplete="off" aria-label="Add a task">
+  <span class="spark" aria-hidden="true">✨</span>
+  <input id="stickyTitle" type="text" placeholder="Add a task…" enterkeyhint="done" aria-label="New task">
+  <button type="submit" class="add-btn" aria-label="Add task">+</button>
+</form>
 <button type="button" id="fabMic" class="fab-mic show" aria-label="Add by voice">🎤</button>
 <div id="toast" class="toast" role="status"></div>
 <div id="offlineBar" class="update-bar offline-bar" role="status" hidden><span>📶 <b>No internet connection.</b> To use Smart add and for a better experience, connect to Wi-Fi or cellular data.</span><button type="button" id="offlineClose" class="hint-close" aria-label="Dismiss">✕</button></div>

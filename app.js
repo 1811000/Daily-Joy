@@ -184,7 +184,7 @@
   var series = loadSeries();
   var SOMEDAY = 'dailyjoy.someday';
   var someday = loadSomeday();
-  var SDDONE = 'dailyjoy.somedayDone', SDFOLD = 'dailyjoy.somedayFold';
+  var SDDONE = 'dailyjoy.somedayDone', SDFOLD = 'dailyjoy.somedayFold', DONEFOLD = 'dailyjoy.doneFold';
   var somedayDone = loadSdDone();
   var view = today();
   var filter = 'all', catFilter = null;
@@ -330,9 +330,11 @@
     var html = '';
     var showTodo = filter !== 'done', showDone = filter !== 'todo';
     if (showTodo) sTodo.forEach(function (t) { html += card(t); });
+    // The Done header folds the finished tasks when there are open ones too (remembered on this phone).
+    var doneFolded = showTodo && sTodo.length && showDone && sDone.length && lsGet(DONEFOLD) === '1';
     if (showDone && sDone.length) {
-      if (showTodo && sTodo.length) html += '<div class="section-h">Done · ' + sDone.length + '</div>';
-      sDone.forEach(function (t) { html += card(t); });
+      if (showTodo && sTodo.length) html += '<button type="button" class="section-h sec-fold" id="doneFold" aria-expanded="' + (doneFolded ? 'false' : 'true') + '">' + (doneFolded ? '▸' : '▾') + ' Done · ' + sDone.length + '</button>';
+      if (!doneFolded) sDone.forEach(function (t) { html += card(t); });
     }
     $('list').innerHTML = html;
 
@@ -2743,6 +2745,24 @@
 
   // ---------- Wiring ----------
   $('addForm').addEventListener('submit', addTask);
+  // Sticky add bar: shows at the bottom only when the top add card has scrolled out of view.
+  $('stickyAdd').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var inp = $('stickyTitle'), text = inp.value.trim();
+    if (!text) { inp.focus(); return; }
+    inp.value = '';
+    addByVoice(text, true);
+  });
+  (function () {
+    var bar = $('stickyAdd'), card = $('addForm'), shown = false;
+    function check() {
+      var on = card.getBoundingClientRect().bottom < 60;
+      if (on !== shown) { shown = on; bar.classList.toggle('show', on); }
+    }
+    window.addEventListener('scroll', check, { passive: true });
+    window.addEventListener('resize', check);
+    check();
+  })();
   // No pinch zoom (iPhone sends these gesture events for a pinch).
   ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (ev) { document.addEventListener(ev, function (e) { e.preventDefault(); }); });
   $('fabMic').onclick = voiceAdd;
@@ -2758,6 +2778,8 @@
   $('nextWeek').onclick = function () { setView(addDays(view, 7)); };
   $('title').onclick = function () { setView(today()); };
   $('palBtn').onclick = joySheet;
+  $('ringBtn').onclick = joySheet;
+  $('ringBtn').onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); joySheet(); } };
   // Tap the month label to jump to any date (the real date input sits invisibly on top so iOS shows its picker).
   $('jumpDate').addEventListener('change', function () { if (this.value) setView(parseKey(this.value)); });
 
@@ -2869,6 +2891,7 @@
   })();
 
   $('list').addEventListener('click', function (e) {
+    if (e.target.closest('#doneFold')) { lsSet(DONEFOLD, lsGet(DONEFOLD) === '1' ? '0' : '1'); render(); return; }
     if (Date.now() - lastSwipe < 400) return;
     var card = e.target.closest('.task'); if (!card) return;
     if (e.target.closest('.check')) toggle(card.dataset.id, card);

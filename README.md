@@ -29,6 +29,7 @@ A free to-do app and reminder that installs on your iPhone Home Screen. No App S
 - **Daily rhythm.** Morning briefing, evening wrap-up and a weekly recap.
 - **Friendly start.** A welcome screen asks for your name, then a short tour shows the basics. You can replay it any time from the menu.
 - **Search.** Find any task, note, Someday idea or Dreams done from Menu > Search.
+- **Tidy list.** Finished tasks sit in a "Done" section you can fold away with one tap, and an add bar slides up at the bottom when you scroll down a long day.
 - **Your data, your phone.** Light and dark themes, a voice language option, calendar sharing, and export/import of a `.json` backup (it also carries your level, badges and theme).
 
 ## Install on iPhone
@@ -59,7 +60,8 @@ A printable version of these steps is in [docs/Daily-Joy-iPhone-Install-Guide.pd
 
 | I want to... | Do this |
 |---|---|
-| Add a task | Type it, or tap the microphone and say it. Include a time or day in plain words. A floating microphone also sits at the bottom right, always in reach. Tap the microphone again to cancel. |
+| Add a task | Type it, or tap the microphone and say it. Include a time or day in plain words. A floating microphone also sits at the bottom right, always in reach. Tap the microphone again to cancel. When you scroll down, an add bar appears at the bottom so you don't have to scroll back up. |
+| Hide finished tasks | Tap **Done · N** above them to fold or unfold the list. |
 | Finish a task | Swipe it left. |
 | Pin it to the top (Top 3) | Swipe it right. Swipe right again to unpin. |
 | Move it to another day | Tap the task and pick the day. |
@@ -73,7 +75,7 @@ A printable version of these steps is in [docs/Daily-Joy-iPhone-Install-Guide.pd
 | Save an idea for one day | Say or type *"someday learn guitar"* (or *"one day visit Japan in March"*), or open Menu > Someday. |
 | Move a task to Someday | Tap the task, then **Move to Someday**. |
 | Change the colours | Menu > Themes. |
-| See your level and badges | Tap the level bar under your name, or Menu > Your Joy. |
+| See your level and badges | Tap the level bar under your name, the day's progress ring, or Menu > Your Joy. |
 | Back up or move your tasks | Menu > Backup > Export / Import. |
 
 ## Someday
@@ -122,7 +124,7 @@ docs/                 install guide pictures and PDF
 ```
 
 - **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
-- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26at` to `dailyjoy-v26au`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
+- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26au` to `dailyjoy-v26av`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
 - **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
 
 ---
