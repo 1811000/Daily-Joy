@@ -1891,6 +1891,7 @@
       case 'name': return [a, '👋', 'Your name', myName() || 'Not set'];
       case 'lang': return [a, '🎙️', 'Voice language', langName()];
       case 'tour': return [a, '🧭', 'Welcome tour', 'See the basics'];
+      case 'update': return [a, '🔄', 'Check for updates', 'Get the latest version'];
     }
     return [a, '', a, ''];
   }
@@ -2032,7 +2033,19 @@
     if (a === 'upcoming') { upcomingSheet(); return; }
     if (a === 'reminders') { groupSheet('🔔 Reminders', '', ['alarm', 'push', 'brief', 'wrap', 'testsound']); return; }
     if (a === 'backup') { groupSheet('📦 Backup', 'Your tasks are saved on this device only. Use Export and Import to move them to another phone or to the Daily Joy PC app (its file is <b>%APPDATA%\\DailyTasks\\tasks.json</b>).', ['export', 'import']); return; }
-    if (a === 'more') { groupSheet('⚙️ More settings', '', ['name', 'lang', 'tour']); return; }
+    if (a === 'more') { groupSheet('⚙️ More settings', '', ['name', 'lang', 'tour', 'update']); return; }
+    if (a === 'update') {
+      closeSheet();
+      if (!swReg || navigator.onLine === false) { say(navigator.onLine === false ? 'No internet connection 📶' : 'Updates are checked when the app is installed from the web'); return; }
+      say('Checking for updates… 🔄');
+      swReg.update().then(function () {
+        setTimeout(function () {
+          if (!$('updateBar').hidden) return;   // the "new version is ready" bar already popped up
+          say(swReg.installing || swReg.waiting ? 'New version found, getting it… ✨' : 'You have the latest version ✅');
+        }, 1500);
+      }).catch(function () { say('Could not check right now, try again later'); });
+      return;
+    }
     if (a === 'import') { $('importFile').click(); closeSheet(); return; } // click must happen inside the tap
     if (a === 'push') { if (pushOn) disablePush(); else enablePush(); closeSheet(); return; } // permission prompt must be inside the tap
     if (a === 'testsound') {
@@ -3133,14 +3146,25 @@
   })();
 
   // Offline support
+  var swReg = null;
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     // A new version takes over while this page is open; this page's code is still the old one until it reloads.
     var hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadController) $('updateBar').hidden = false; });
     $('updateBtn').onclick = function () { location.reload(); };
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('sw.js').then(function (reg) { reg.update().catch(function () {}); }).catch(function () {});
+      navigator.serviceWorker.register('sw.js').then(function (reg) { swReg = reg; reg.update().catch(function () {}); }).catch(function () {});
     });
+    // While the app stays open, look for a new version when you come back to it, and every 5 minutes.
+    var lastUpdateCheck = 0;
+    function lookForUpdate() {
+      if (!swReg || navigator.onLine === false || document.hidden) return;
+      if (Date.now() - lastUpdateCheck < 60000) return;
+      lastUpdateCheck = Date.now(); swReg.update().catch(function () {});
+    }
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) lookForUpdate(); });
+    window.addEventListener('focus', lookForUpdate);
+    setInterval(lookForUpdate, 5 * 60000);
   }
 
   // keep the browser chrome colour in step with the theme on first load
