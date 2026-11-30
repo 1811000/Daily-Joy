@@ -184,6 +184,8 @@
   var series = loadSeries();
   var SOMEDAY = 'dailyjoy.someday';
   var someday = loadSomeday();
+  var SDDONE = 'dailyjoy.somedayDone', SDFOLD = 'dailyjoy.somedayFold';
+  var somedayDone = loadSdDone();
   var view = today();
   var filter = 'all', catFilter = null;
   var newCat = 'general', newPrio = 1, newTime = '', newRepeat = '';
@@ -620,6 +622,8 @@
   // A bare "and" only splits when a task verb follows ("gym at 6pm and call mom"), so "salt and pepper" stays one task.
   var SPLIT_RX = /\s+(?:and then|and also|and remind me to|and remember to|and don'?t forget to|then|also|next task|another task|another reminder|new task|new reminder)\s+|\s+and(?=\s+i\s+(?:want|wanna|need|have|should|must|will|gotta|got to|am going|'m going)\b)\s+|\s+and(?=\s+(?:add|create|call|text|message|email|e-mail|buy|get|pick|pay|send|book|check|clean|do|finish|write|read|study|walk|go|meet|take|make|cook|wash|feed|water|renew|cancel|order|submit|remind|remember|visit|fix|print|drop|return|practi[cs]e|review|prepare|plan|schedule|watch|wake|sign|update|upload|brush|shower|stretch|sleep|tidy|vacuum|mop|bring|collect|register|apply|reply|answer|pack)\b)\s+/i;
   function addByVoice(text, typed) {
+    var sdi = somedayIntent(text);
+    if (sdi) { addSomedayFromText(sdi); return; }
     text = text.replace(/[“”"«»]/g, '').replace(/\s*[,;]+\s*/g, ' ').replace(/\s+/g, ' ').trim();   // dictation adds commas: "6pm, then, call mom"
     var parts = text.split(SPLIT_RX).map(function (x) { return x.trim(); })
       // a part that is only a command word ("add", "add a task", "create") is not a task
@@ -678,6 +682,7 @@
   function smartAdd(text, typed) {
     text = String(text || '').replace(/\s+/g, ' ').trim();
     if (!text) return;
+    if (somedayIntent(text)) { addByVoice(text, typed); return; }   // "someday …" never needs the AI
     if (!smartOn() || smartDown || !PUSH_SERVER || navigator.onLine === false || text.length < 4 || smartBusy) { addByVoice(text, typed); return; }
     var snap = { cat: newCat, prio: newPrio, time: newTime, rep: newRepeat, day: view };
     var toast = $('toast');
@@ -966,7 +971,7 @@
 
   // ---------- Export / Import ----------
   function exportTasks() {
-    var json = JSON.stringify(tasks.concat(someday.map(sdExport)), null, 2);
+    var json = JSON.stringify(tasks.concat(someday.map(sdExport), somedayDone.map(dnExport)), null, 2);
     var name = 'daily-joy-tasks-' + key(today()) + '.json';
     var file;
     try { file = new File([json], name, { type: 'application/json' }); } catch (e) { file = null; }
@@ -989,10 +994,15 @@
         data = JSON.parse(text);
         if (!Array.isArray(data)) throw new Error('not a list');
       } catch (e) { say('That file doesn’t look like a task list 🤔'); return; }
-      var added = 0, updated = 0, skipped = 0, sdAdded = 0;
+      var added = 0, updated = 0, skipped = 0, sdAdded = 0, sdDoneAdded = false;
       var undo = withUndo('', function () {
         data.forEach(function (raw) {
           if (!raw || typeof raw !== 'object') return;
+          if (raw.Someday === true && raw.Done === true) {
+            var dn = normDone({ Id: raw.Id, Title: raw.Title, Category: raw.Category, Done: raw.Date });
+            if (!somedayDone.some(function (x) { return x.Id === dn.Id; })) { somedayDone.push(dn); sdDoneAdded = true; }
+            return;
+          }
           if (raw.Someday === true) {
             var sdn = normSomeday(raw), sdHadId = !!(raw.Id && /^[A-Za-z0-9_-]{1,64}$/.test(String(raw.Id)));
             var sdCur = sdFind(sdn.Id);
@@ -1012,6 +1022,7 @@
         });
       });
       if (sdAdded) saveSomeday();
+      if (sdDoneAdded) saveSdDone();
       say('Imported: ' + added + ' new, ' + updated + ' updated' + (sdAdded ? ', ' + sdAdded + ' someday' : '') + (skipped ? ', ' + skipped + ' already there' : '') + ' 📥', undo);
     };
     r.readAsText(file);
@@ -1052,14 +1063,16 @@
   // so normal scrolling inside a long sheet still works.
   (function () {
     var s = $('sheet'), b = $('backdrop');
-    var y0 = 0, dy = 0, armed = false, drag = false;
+    var y0 = 0, x0 = 0, dy = 0, armed = false, drag = false;
     s.addEventListener('touchstart', function (e) {
       armed = e.touches.length === 1 && s.scrollTop <= 0;
-      drag = false; dy = 0; y0 = e.touches[0].clientY;
+      if (armed && e.target.closest && e.target.closest('.sd-grip')) armed = false;   // reordering, not closing
+      drag = false; dy = 0; y0 = e.touches[0].clientY; x0 = e.touches[0].clientX;
     }, { passive: true });
     s.addEventListener('touchmove', function (e) {
       if (!armed) return;
       var d = e.touches[0].clientY - y0;
+      if (!drag && e.target.closest && e.target.closest('.sd-item') && Math.abs(e.touches[0].clientX - x0) > Math.abs(d)) { armed = false; return; }   // swiping an idea sideways
       if (!drag) {
         if (Math.abs(d) < 8) return;
         if (d < 0 || s.scrollTop > 0) { armed = false; return; }   // it's a scroll, leave it alone
@@ -1298,6 +1311,7 @@
 
   // ---------- Someday: ideas for "one day", kept out of the daily plan ----------
   // They are not tasks: no date, no ring, no overdue, no reminders. Pick a day and one becomes a normal task.
+  var sdChip = '', sdSwipeAt = 0;
   function normSomeday(o) {
     o = o || {};
     return {
@@ -1306,6 +1320,8 @@
       Category: cat(o.Category).key,
       Priority: [0, 1, 2].indexOf(+o.Priority) >= 0 ? +o.Priority : 1,
       MaybeBy: /^\d{4}-(0[1-9]|1[0-2])$/.test(String(o.MaybeBy || '')) ? String(o.MaybeBy) : '',
+      Notes: String(o.Notes || '').slice(0, 5000),
+      Order: +o.Order || 0,          // position inside its category (only for ideas without a "maybe by" month)
       Created: +o.Created || nowTicks()
     };
   }
@@ -1318,20 +1334,50 @@
     catch (e) { say('Could not save on this device 😢'); }
   }
   function sdFind(id) { for (var i = 0; i < someday.length; i++) if (someday[i].Id === id) return someday[i]; return null; }
+  function nextOrder() { var m = 0; someday.forEach(function (x) { if (x.Order > m) m = x.Order; }); return m + 1; }
+  // Finished ideas ("Dreams done"): kept with the day they were finished.
+  function normDone(o) {
+    o = o || {};
+    return {
+      Id: (o.Id && /^[A-Za-z0-9_-]{1,64}$/.test(String(o.Id))) ? String(o.Id) : newId(),
+      Title: String(o.Title || '').trim().slice(0, 200) || 'Untitled',
+      Category: cat(o.Category).key,
+      Done: /^\d{4}-\d{2}-\d{2}$/.test(String(o.Done || '')) ? String(o.Done) : key(today())
+    };
+  }
+  function loadSdDone() {
+    try { var a = JSON.parse(localStorage.getItem(SDDONE) || '[]'); return Array.isArray(a) ? a.map(normDone) : []; }
+    catch (e) { return []; }
+  }
+  function saveSdDone() {
+    if (somedayDone.length > 300) somedayDone = somedayDone.slice(-300);
+    try { localStorage.setItem(SDDONE, JSON.stringify(somedayDone)); }
+    catch (e) { say('Could not save on this device 😢'); }
+  }
   function sdExport(s) {
     // Task-shaped, so older versions and the PC app still read the file (they show it as a task for today).
-    return { Id: s.Id, Title: s.Title, Notes: '', Date: key(today()), Time: '', Priority: s.Priority, Done: false,
-             Created: s.Created, Category: s.Category, Someday: true, MaybeBy: s.MaybeBy };
+    return { Id: s.Id, Title: s.Title, Notes: s.Notes, Date: key(today()), Time: '', Priority: s.Priority, Done: false,
+             Created: s.Created, Category: s.Category, Someday: true, MaybeBy: s.MaybeBy, Order: s.Order };
+  }
+  function dnExport(d) {
+    return { Id: d.Id, Title: d.Title, Notes: '', Date: d.Done, Time: '', Priority: 1, Done: true, Created: 0,
+             Category: d.Category, Someday: true, MaybeBy: '' };
   }
   function monthLabel(m) { return MON[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4); }
-  // Items with a "maybe by" month first (soonest first), then the rest in the order they were added.
+  // "Maybe by" ideas first (soonest first), then the rest in their own order (drag to change it), then the order they were added.
   function sdSort(a, b) {
     if (a.MaybeBy && b.MaybeBy && a.MaybeBy !== b.MaybeBy) return a.MaybeBy < b.MaybeBy ? -1 : 1;
     if (a.MaybeBy && !b.MaybeBy) return -1;
     if (!a.MaybeBy && b.MaybeBy) return 1;
-    return a.Created - b.Created;
+    return (a.Order - b.Order) || (a.Created - b.Created);
   }
   var sdDraft = { Category: 'general' };
+  function sdFoldList() { try { var a = JSON.parse(lsGet(SDFOLD) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function sdFoldToggle(k) {
+    var a = sdFoldList(), i = a.indexOf(k);
+    if (i >= 0) a.splice(i, 1); else a.push(k);
+    lsSet(SDFOLD, JSON.stringify(a));
+  }
 
   // Finishing an idea straight from the list: pay XP once, but never a perfect-day bonus.
   function somedayPay(it) {
@@ -1352,24 +1398,73 @@
     saveGame();
     return out;
   }
+  function sdDoneAdd(it) {
+    somedayDone.push(normDone({ Id: it.Id, Title: it.Title, Category: it.Category, Done: key(today()) }));
+    saveSdDone();
+  }
+
+  // Planning an idea onto a day: used by "Do it on…", the plan sheet and swipe right.
+  function sdPlanTo(it, dk) {
+    var t = normalize({ Title: it.Title, Category: it.Category, Priority: it.Priority, Date: dk, Notes: it.Notes });
+    tasks.push(t);
+    someday = someday.filter(function (x) { return x.Id !== it.Id; });
+    saveSomeday(); save();
+    setView(parseKey(dk));
+    say('Planned for ' + friendly(parseKey(dk)) + ' 📅', function () {
+      tasks = tasks.filter(function (x) { return x.Id !== t.Id; });
+      someday.push(it); saveSomeday(); save(); render();
+      say('Back in Someday ↩️');
+    });
+  }
+  // Swipe left: delete with Undo.
+  function sdRemove(id) {
+    var it = sdFind(id); if (!it) return;
+    someday = someday.filter(function (x) { return x.Id !== id; }); saveSomeday();
+    if ($('sdTitle')) somedaySheet('', true);
+    say('Deleted “' + truncate(it.Title, 22) + '”', function () {
+      someday.push(it); saveSomeday();
+      if ($('sdTitle')) somedaySheet('Restored ↩️', true); else say('Restored ↩️');
+    });
+  }
 
   function somedaySheet(msg, keepScroll) {
-    var prevTop = keepScroll ? $('sheet').scrollTop : 0;
-    var groups = CATS.map(function (c) {
+    var sh = $('sheet');
+    var prevTop = keepScroll ? sh.scrollTop : 0;
+    var keep = keepScroll && $('sdTitle') ? { t: $('sdTitle').value, m: $('sdMonth').value, c: $('sdCat').value } : null;
+    var doneOpen = keepScroll && $('sdDoneDet') ? $('sdDoneDet').open : false;
+    var folded = sdFoldList();
+    var present = CATS.filter(function (c) { return someday.some(function (x) { return x.Category === c.key; }); });
+    if (sdChip && !present.some(function (c) { return c.key === sdChip; })) sdChip = '';
+    var chips = present.length > 1 ? '<div class="seg sd-chips"><button type="button" data-c=""' + (sdChip ? '' : ' class="on"') + '>All · ' + someday.length + '</button>' +
+      present.map(function (c) {
+        var n = someday.filter(function (x) { return x.Category === c.key; }).length;
+        return '<button type="button" data-c="' + c.key + '" style="--sc:' + c.color + '"' + (sdChip === c.key ? ' class="on"' : '') + '>' + c.emoji + ' ' + c.name + ' · ' + n + '</button>';
+      }).join('') + '</div>' : '';
+    var groups = CATS.filter(function (c) { return !sdChip || c.key === sdChip; }).map(function (c) {
       var items = someday.filter(function (x) { return x.Category === c.key; }).sort(sdSort);
       if (!items.length) return '';
-      return '<div class="section-h">' + c.emoji + ' ' + c.name + ' · ' + items.length + '</div>' + items.map(function (x) {
-        var meta = [];
-        if (x.Priority !== 1) meta.push(PRIOS[x.Priority].emoji + ' ' + PRIOS[x.Priority].name);
-        if (x.MaybeBy) meta.push('🗓️ maybe by ' + monthLabel(x.MaybeBy));
-        return '<div class="sd-item" style="--cc:' + c.color + '">' +
-          '<button type="button" class="check" data-id="' + x.Id + '" data-a="done" aria-label="Mark done"></button>' +
-          '<div class="sd-body" data-id="' + x.Id + '" data-a="edit"><div class="t-title">' + esc(x.Title) + '</div>' +
-            (meta.length ? '<div class="muted sd-sub">' + esc(meta.join(' · ')) + '</div>' : '') + '</div>' +
-          '<button type="button" class="btn soft small sd-go" data-id="' + x.Id + '" data-a="plan">Do it on…</button></div>';
-      }).join('');
+      var shut = folded.indexOf(c.key) >= 0;
+      return '<div class="sd-group">' +
+        '<button type="button" class="section-h sd-head" data-fold="' + c.key + '" aria-expanded="' + (shut ? 'false' : 'true') + '">' +
+          (shut ? '▸ ' : '▾ ') + c.emoji + ' ' + c.name + ' · ' + items.length + '</button>' +
+        (shut ? '' : items.map(function (x) {
+          var meta = [], free = !x.MaybeBy;
+          if (x.Priority !== 1) meta.push(PRIOS[x.Priority].emoji + ' ' + PRIOS[x.Priority].name);
+          if (x.MaybeBy) meta.push('🗓️ maybe by ' + monthLabel(x.MaybeBy));
+          if (x.Notes) meta.push('📝 note');
+          return '<div class="sd-item' + (free ? ' sd-free' : '') + '" data-id="' + x.Id + '" style="--cc:' + c.color + '">' +
+            '<button type="button" class="check" data-id="' + x.Id + '" data-a="done" aria-label="Mark done"></button>' +
+            '<div class="sd-body" data-id="' + x.Id + '" data-a="edit"><div class="t-title">' + esc(x.Title) + '</div>' +
+              (meta.length ? '<div class="muted sd-sub">' + esc(meta.join(' · ')) + '</div>' : '') + '</div>' +
+            (free ? '<span class="sd-grip" title="Drag to reorder" aria-label="Drag to reorder">⋮⋮</span>' : '') +
+            '<button type="button" class="btn soft small sd-go" data-id="' + x.Id + '" data-a="plan">Do it on…</button></div>';
+        }).join(''));
     }).join('');
-    var html = '<h2>🌈 Someday</h2>' +
+    var doneHtml = somedayDone.length ? '<details class="sd-done" id="sdDoneDet"' + (doneOpen ? ' open' : '') + '><summary>✅ Dreams done · ' + somedayDone.length + '</summary>' +
+      somedayDone.slice().reverse().slice(0, 30).map(function (d) {
+        return '<div class="sd-donerow">' + cat(d.Category).emoji + ' ' + esc(d.Title) + ' <span class="muted">· ' + esc(friendly(parseKey(d.Done))) + '</span></div>';
+      }).join('') + '</details>' : '';
+    var html = '<h2>Someday</h2>' +
       '<p class="muted">Things you’ll do one day. They stay out of your daily plan until you pick a day.</p>' +
       '<div class="sd-msg" id="sdMsg"' + (msg ? '' : ' hidden') + '>' + esc(msg || '') + '</div>' +
       '<input class="field" id="sdTitle" maxlength="200" placeholder="Add something for one day…" aria-label="New idea">' +
@@ -1377,38 +1472,125 @@
         CATS.map(function (c) { return '<option value="' + c.key + '">' + c.emoji + ' ' + c.name + '</option>'; }).join('') + '</select></label>' +
         '<label class="sd-lab">Maybe by (optional)<input class="field" type="month" id="sdMonth"></label></div>' +
       '<button type="button" class="btn primary cal-btn" id="sdAdd">Add to Someday</button>' +
-      (groups || '<p class="muted sd-empty">Nothing here yet. Add something you’d love to do one day 🌈</p>') +
+      chips +
+      (groups || '<p class="muted sd-empty">Nothing here yet. Add something you’d love to do one day.</p>') +
+      doneHtml +
       '<div class="sheet-actions"><button type="button" class="btn soft" id="sdBack">‹ Settings</button></div>';
     openSheet(html, function (s) {
-      $('sdCat').value = sdDraft.Category;
+      if (keep) { $('sdTitle').value = keep.t; $('sdMonth').value = keep.m; }
+      $('sdCat').value = keep ? keep.c : sdDraft.Category;
       $('sdCat').onchange = function () { sdDraft.Category = this.value; };
       function add() {
         var title = $('sdTitle').value.trim();
         if (!title) { $('sdTitle').focus(); return; }
-        var m = $('sdMonth').value;
-        someday.push(normSomeday({ Title: title, Category: $('sdCat').value, MaybeBy: m }));
+        someday.push(normSomeday({ Title: title, Category: $('sdCat').value, MaybeBy: $('sdMonth').value, Order: nextOrder() }));
         saveSomeday();
         somedaySheet('Added to Someday ✨', false);
       }
       $('sdAdd').onclick = add;
       $('sdTitle').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); add(); } };
       $('sdBack').onclick = menuSheet;
+      s.querySelectorAll('.sd-chips button').forEach(function (b) {
+        b.onclick = function () { sdChip = b.dataset.c; somedaySheet('', true); };
+      });
+      s.querySelectorAll('[data-fold]').forEach(function (b) {
+        b.onclick = function () { sdFoldToggle(b.dataset.fold); somedaySheet('', true); };
+      });
       s.querySelectorAll('.sd-item [data-a]').forEach(function (b) {
         b.onclick = function () {
+          if (Date.now() - sdSwipeAt < 400) return;   // a swipe is not a tap
           var id = b.dataset.id, a = b.dataset.a;
           if (a === 'edit') somedayEditSheet(id);
           else if (a === 'plan') somedayPlanSheet(id);
           else if (a === 'done') somedayTick(id, b);
         };
       });
+      s.querySelectorAll('.sd-grip').forEach(function (g) {
+        g.addEventListener('pointerdown', function (e) { sdDrag(g, e); });
+      });
       if (prevTop) s.scrollTop = prevTop;
     });
   }
 
+  // Drag the grip up or down to move an idea within its category (only ideas without a "maybe by" month).
+  function sdDrag(g, e) {
+    var item = g.closest('.sd-item'), list = item.parentNode;
+    var free = Array.prototype.slice.call(list.querySelectorAll('.sd-free'));
+    var others = free.filter(function (x) { return x !== item; });
+    var from = free.indexOf(item), to = from, y0 = e.clientY, moved = false;
+    var r0 = item.getBoundingClientRect(), c0 = r0.top + r0.height / 2;
+    try { g.setPointerCapture(e.pointerId); } catch (err) {}
+    item.classList.add('sd-lift');
+    function move(ev) {
+      var dy = ev.clientY - y0;
+      if (Math.abs(dy) > 3) moved = true;
+      item.style.transform = 'translateY(' + dy + 'px)';
+      var c = c0 + dy, j = 0;
+      others.forEach(function (x) { var r = x.getBoundingClientRect(); if (r.top + r.height / 2 < c) j++; });
+      to = j;
+    }
+    function up(ev) {
+      g.removeEventListener('pointermove', move);
+      g.removeEventListener('pointerup', up);
+      g.removeEventListener('pointercancel', up);
+      item.classList.remove('sd-lift');
+      item.style.transform = '';
+      if (ev.type === 'pointercancel' || !moved || to === from) return;
+      var order = others.slice();
+      order.splice(to, 0, item);
+      order.forEach(function (el, k) { var it = sdFind(el.dataset.id); if (it) it.Order = k + 1; });
+      saveSomeday();
+      somedaySheet('', true);
+    }
+    g.addEventListener('pointermove', move);
+    g.addEventListener('pointerup', up);
+    g.addEventListener('pointercancel', up);
+  }
+
+  // Swipe an idea: right = plan it for today, left = delete (with Undo). The sheet's drag-to-close ignores these rows.
+  (function () {
+    var s = $('sheet'), card = null, sx = 0, sy = 0, dx = 0, dir = null, LIMIT = 90;
+    function reset(c) {
+      c.style.transition = 'transform .2s ease'; c.style.transform = '';
+      delete c.dataset.swipe;
+      setTimeout(function () { c.style.transition = ''; }, 220);
+    }
+    s.addEventListener('touchstart', function (e) {
+      card = e.touches.length === 1 && $('sdTitle') && !e.target.closest('.sd-grip') ? e.target.closest('.sd-item') : null;
+      if (!card) return;
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; dir = null;
+    }, { passive: true });
+    s.addEventListener('touchmove', function (e) {
+      if (!card) return;
+      var ddx = e.touches[0].clientX - sx, ddy = e.touches[0].clientY - sy;
+      if (dir === null) {
+        if (Math.abs(ddx) < 10 && Math.abs(ddy) < 10) return;
+        dir = Math.abs(ddx) > Math.abs(ddy) * 1.4 ? 'h' : 'v';
+      }
+      if (dir !== 'h') { card = null; return; }   // a scroll: leave it to the sheet
+      dx = Math.max(-150, Math.min(150, ddx));
+      card.style.transition = 'none';
+      card.style.transform = 'translateX(' + dx + 'px)';
+      card.dataset.swipe = Math.abs(dx) < LIMIT ? 'hint' : (dx > 0 ? 'today' : 'delete');
+    }, { passive: true });
+    function end() {
+      var c = card; card = null;
+      if (!c || dir !== 'h') return;
+      sdSwipeAt = Date.now();
+      var id = c.dataset.id;
+      if (Math.abs(dx) < LIMIT) { reset(c); return; }
+      reset(c);
+      if (dx > 0) { var it = sdFind(id); if (it) { closeSheet(); sdPlanTo(it, key(today())); } }
+      else sdRemove(id);
+    }
+    s.addEventListener('touchend', end, { passive: true });
+    s.addEventListener('touchcancel', function () { if (card) { reset(card); card = null; } }, { passive: true });
+  })();
+
   function somedayTick(id, el) {
     var it = sdFind(id); if (!it) return;
     someday = someday.filter(function (x) { return x.Id !== id; });
-    saveSomeday();
+    saveSomeday(); sdDoneAdd(it);
     var g = somedayPay(it), special = gameText(g);
     el.classList.add('bump'); sparkle(el, 16);
     if (navigator.vibrate) navigator.vibrate(12);
@@ -1429,16 +1611,8 @@
     openSheet(html, function (s) {
       function plan(dk) {
         if (!validDate(dk)) { $('sdDate').focus(); return; }
-        var t = normalize({ Title: it.Title, Category: it.Category, Priority: it.Priority, Date: dk, Notes: '' });
-        tasks.push(t); someday = someday.filter(function (x) { return x.Id !== it.Id; });
-        saveSomeday(); save();
         closeSheet();
-        setView(parseKey(dk));
-        say('Planned for ' + friendly(parseKey(dk)) + ' 📅', function () {
-          tasks = tasks.filter(function (x) { return x.Id !== t.Id; });
-          someday.push(it); saveSomeday(); save(); render();
-          say('Back in Someday ↩️');
-        });
+        sdPlanTo(it, dk);
       }
       s.querySelectorAll('.seg button').forEach(function (b) { b.onclick = function () { plan(b.dataset.v); }; });
       $('sdpGo').onclick = function () { plan($('sdDate').value); };
@@ -1457,6 +1631,7 @@
         PRIOS.map(function (p, i) { return '<button type="button" data-v="' + i + '" style="--sc:' + p.color + '">' + p.emoji + ' ' + p.name + '</button>'; }).join('') + '</div>' +
       '<h3>Maybe by (optional)</h3><div class="row"><input class="field" type="month" id="sdeMonth" aria-label="Maybe by month">' +
         '<button type="button" class="btn ghost small" id="sdeNoMonth" style="flex:0 0 auto">No month</button></div>' +
+      '<h3>Notes</h3><textarea class="field" id="sdeNotes" placeholder="Anything to remember?">' + esc(it.Notes) + '</textarea>' +
       '<div class="sheet-actions"><button type="button" class="btn danger" id="sdeDel" aria-label="Delete">🗑️</button>' +
         '<button type="button" class="btn soft" id="sdeCancel">Cancel</button>' +
         '<button type="button" class="btn primary" id="sdeSave">Save</button></div>';
@@ -1485,11 +1660,41 @@
       $('sdeSave').onclick = function () {
         var title = $('sdeTitle').value.trim();
         if (!title) { $('sdeTitle').focus(); return; }
-        var n = normSomeday({ Id: it.Id, Title: title, Category: d.Category, Priority: d.Priority, MaybeBy: $('sdeMonth').value, Created: it.Created });
+        var month = $('sdeMonth').value;
+        // Taken off "maybe by": it joins the bottom of its category's own order.
+        var order = (it.MaybeBy && !month) ? nextOrder() : it.Order;
+        var n = normSomeday({ Id: it.Id, Title: title, Category: d.Category, Priority: d.Priority, MaybeBy: month,
+          Notes: $('sdeNotes').value.replace(/\s+$/, ''), Order: order, Created: it.Created });
         Object.assign(it, n); saveSomeday();
         somedaySheet('Saved ✨');
       };
       sync();
+    });
+  }
+
+  // Typed or spoken "someday learn guitar" / "one day learn guitar in march": goes straight to Someday.
+  var SD_MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  var SD_MONTHS = 'january february march april may june july august september october november december'.split(' ');
+  function somedayIntent(text) {
+    var m = /^(?:someday|some day|one day)\b[\s,:;.\-–]*(.+)$/i.exec(String(text || '').trim());
+    if (!m) return null;
+    var rest = m[1].replace(/^to\s+/i, '').trim(), maybe = '';
+    var mm = /\s+(?:by|in)\s+([a-z]{3,9})(?:\s+(\d{4}))?$/i.exec(rest);
+    if (mm) {
+      var mi = SD_MON.indexOf(mm[1].slice(0, 3).toLowerCase());
+      if (mi >= 0 && SD_MONTHS.some(function (f) { return f.indexOf(mm[1].toLowerCase()) === 0; })) {
+        var t = today(), y = mm[2] ? +mm[2] : (mi < t.getMonth() ? t.getFullYear() + 1 : t.getFullYear());
+        maybe = y + '-' + pad(mi + 1);
+        rest = rest.slice(0, mm.index).trim();
+      }
+    }
+    return rest ? { title: rest, maybe: maybe } : null;
+  }
+  function addSomedayFromText(si) {
+    var it = normSomeday({ Title: si.title, Category: guessCat(si.title) || 'general', MaybeBy: si.maybe, Order: nextOrder() });
+    someday.push(it); saveSomeday();
+    say('Saved for someday ✨ ' + truncate(it.Title, 30) + (it.MaybeBy ? ' · maybe by ' + monthLabel(it.MaybeBy) : ''), function () {
+      someday = someday.filter(function (x) { return x.Id !== it.Id; }); saveSomeday(); say('Undone ↩️');
     });
   }
 
@@ -1502,7 +1707,7 @@
   function mi(a) {
     switch (a) {
       case 'palette': return [a, '🎨', 'Themes', paletteObj().n + ' · ' + (savedTheme() === 'dark' ? 'Dark' : savedTheme() === 'light' ? 'Light' : 'Auto')];
-      case 'someday': return [a, '\uD83C\uDF08', 'Someday', someday.length ? someday.length + (someday.length === 1 ? ' idea' : ' ideas') : 'For one day'];
+      case 'someday': return [a, '', 'Someday', someday.length ? someday.length + (someday.length === 1 ? ' idea' : ' ideas') : 'For one day'];
       case 'today': return [a, '☀️', 'Jump to today', ''];
       case 'move': return [a, '➡️', 'Move unfinished to tomorrow', ''];
       case 'clear': return [a, '🧹', 'Clear done tasks', ''];
@@ -1647,6 +1852,7 @@
       '<h3>Category</h3><div class="seg" id="eCat">' +
         CATS.map(function (c) { return '<button type="button" data-v="' + c.key + '" style="--sc:' + c.color + '">' + c.emoji + ' ' + c.name + '</button>'; }).join('') + '</div>' +
       '<h3>Notes</h3><textarea class="field" id="eNotes" placeholder="Anything to remember?">' + esc(t.Notes) + '</textarea>' +
+      (t.Done ? '' : '<button type="button" class="btn soft cal-btn" id="eSomeday">💭 Move to Someday</button>') +
       '<div class="sheet-actions"><button type="button" class="btn danger" id="eDel" aria-label="Delete">🗑️</button>' +
         '<button type="button" class="btn soft" id="eCancel">Cancel</button>' +
         '<button type="button" class="btn primary" id="eSave">Save</button></div>';
@@ -1680,6 +1886,18 @@
         addToCalendar({ Id: t.Id, Title: $('eTitle').value.trim() || t.Title, Notes: $('eNotes').value.trim(), Date: d.Date, Time: d.Time });
       };
       $('eCancel').onclick = closeSheet;
+      if ($('eSomeday')) $('eSomeday').onclick = function () {
+        // Only this one (a repeating task keeps repeating). Title, category, priority and notes come along.
+        var title = $('eTitle').value.trim() || t.Title;
+        var it = normSomeday({ Title: title, Category: d.Category, Priority: d.Priority, Notes: $('eNotes').value.replace(/\s+$/, ''), Order: nextOrder() });
+        closeSheet();
+        var undo = withUndo('', function () { tasks = tasks.filter(function (x) { return x.Id !== id; }); });
+        someday.push(it); saveSomeday();
+        say('Moved to Someday 💭', function () {
+          someday = someday.filter(function (x) { return x.Id !== it.Id; }); saveSomeday();
+          undo();
+        });
+      };
       $('eDel').onclick = function () {
         closeSheet();
         setTimeout(function () { if (t.Series) deleteRepeatSheet(id); else deleteTask(id); }, t.Series ? 350 : 150);
@@ -2041,7 +2259,7 @@
     { id: 'day5',    e: '⚡', n: 'Power day',        d: 'Finish 5 tasks in one day',         ok: function (s) { return s.day >= 5; } },
     { id: 'day10',   e: '🚀', n: 'Unstoppable',      d: 'Finish 10 tasks in one day',        ok: function (s) { return s.day >= 10; } },
     { id: 'perfect', e: '🎉', n: 'Perfect day',      d: 'Finish everything planned for a day', ok: function (s) { return s.perfect >= 1; } },
-    { id: 'p5',      e: '🌈', n: 'Five perfect days', d: 'Have 5 perfect days',              ok: function (s) { return s.perfect >= 5; } },
+    { id: 'p5',      e: '🎊', n: 'Five perfect days', d: 'Have 5 perfect days',              ok: function (s) { return s.perfect >= 5; } },
     { id: 'streak3', e: '🔥', n: '3 days in a row',  d: 'Perfect days 3 in a row',           ok: function (s) { return s.streak >= 3; } },
     { id: 'streak7', e: '☄️', n: 'A full week',      d: 'Perfect days 7 in a row',           ok: function (s) { return s.streak >= 7; } },
     { id: 'streak30', e: '🌟', n: 'Monthly star',    d: 'Perfect days 30 in a row',          ok: function (s) { return s.streak >= 30; } },
@@ -2225,15 +2443,18 @@
     for (var i = 0; i < 3; i++) {
       var d = addDays(today(), i), k = key(d);
       var open = tasksOn(k).filter(function (t) { return !t.Done; });
-      if (!open.length) continue;
-      if (b) {
+      // Ideas in Someday that are marked for this month ride along with the morning briefing.
+      var mk = k.slice(0, 7), sdN = someday.filter(function (x) { return x.MaybeBy === mk; }).length;
+      var sdTxt = sdN ? '💭 ' + plural(sdN, 'Someday idea') + (sdN === 1 ? ' is' : ' are') + ' marked for this month' : '';
+      if (b && (open.length || sdN)) {
         var ab = atTime(d, b);
         if (ab > now - 120000) {
           var timed = open.filter(function (t) { return t.Time; }).sort(function (x, y) { return x.Time < y.Time ? -1 : 1; })[0];
           out.push({ k: 'brief|' + k, time: '', at: new Date(ab).toISOString(),
-            title: '☀️ ' + plural(open.length, 'task') + ' today' + (timed ? ', first one at ' + timeDisp(timed.Time) : '') });
+            title: open.length ? '☀️ ' + plural(open.length, 'task') + ' today' + (timed ? ', first one at ' + timeDisp(timed.Time) : '') + (sdN ? ' · ' + sdTxt : '') : sdTxt });
         }
       }
+      if (!open.length) continue;
       if (w) {
         var aw = atTime(d, w);
         if (aw > now - 120000) out.push({ k: 'wrap|' + k, time: '', at: new Date(aw).toISOString(),

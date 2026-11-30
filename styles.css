@@ -513,6 +513,26 @@ textarea.field { resize: vertical; min-height: 84px; }
 .sd-msg { margin: 0 0 10px; padding: 8px 12px; border-radius: 12px; background: color-mix(in srgb, var(--success) 16%, transparent); font-weight: 700; font-size: 14px; }
 .sd-msg[hidden] { display: none; }
 .sd-empty { text-align: center; margin: 18px 0 4px; }
+/* v26as: chips, folding, swipe, reorder, history */
+.sd-chips { margin: 12px 0 0; flex-wrap: wrap; }
+.sd-chips button { flex: 0 0 auto; }
+.sd-group { margin-top: 4px; }
+button.sd-head { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 10px 4px 2px; cursor: pointer; font: inherit; }
+.sd-item { touch-action: pan-y; transition: transform .2s ease; }
+.sd-item.sd-lift { box-shadow: var(--shadow); z-index: 3; opacity: .95; transition: none; }
+.sd-item[data-swipe]::after {
+  position: absolute; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 16px;
+  font-weight: 800; font-size: 14px; color: #fff; z-index: 2;
+}
+.sd-item[data-swipe="hint"]::after { content: "↔"; right: 0; left: 0; justify-content: center; color: var(--sub); background: color-mix(in srgb, var(--card) 70%, transparent); }
+.sd-item[data-swipe="today"]::after { content: "☀️ Plan for today"; left: 0; right: 0; justify-content: flex-start; background: var(--accent); }
+.sd-item[data-swipe="delete"]::after { content: "🗑️ Delete"; left: 0; right: 0; justify-content: flex-end; background: var(--danger); }
+.sd-grip { flex: 0 0 auto; touch-action: none; cursor: grab; color: var(--sub); font-size: 16px; line-height: 1; padding: 8px 4px; user-select: none; }
+.sd-item .sd-go { margin-left: 2px; }
+.sd-donerow { font-size: 14px; padding: 6px 4px; border-bottom: 1px solid var(--border); }
+.sd-done { margin-top: 18px; }
+.sd-done summary { cursor: pointer; font-weight: 800; color: var(--sub); font-size: 13px; padding: 6px 4px; }
+.sd-empty + .sd-done { margin-top: 12px; }
 .cal-btn { width: 100%; margin-top: 10px; }
 .cal-btn[hidden] { display: none; }
 
