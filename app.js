@@ -714,7 +714,8 @@
     fetch(PUSH_SERVER + '/parse', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl ? ctrl.signal : undefined,
       body: JSON.stringify({
-        text: text, code: phoneCode(), open: openForSmart(), now: key(n) + ' ' + pad(n.getHours()) + ':' + pad(n.getMinutes()), weekday: WDL[n.getDay()],
+        // "next Thursday" means the coming Thursday here (like the basic parser); the AI tends to read it as the week after
+        text: text.replace(/\b(?:next|this)\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi, '$1'), code: phoneCode(), open: openForSmart(), now: key(n) + ' ' + pad(n.getHours()) + ':' + pad(n.getMinutes()), weekday: WDL[n.getDay()],
         tz: (function () { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } })()
       })
     }).then(function (r) {

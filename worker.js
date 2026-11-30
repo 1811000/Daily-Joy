@@ -4,12 +4,14 @@
 //   POST /sync         the phone sends its subscription and upcoming timed reminders
 //   POST /due          the phone's service worker asks which reminders to show
 //   POST /unsubscribe  the phone turns alerts off
-//   GET  /add?c=CODE&t=TEXT   Siri/Shortcuts leaves a task in your inbox
-//   POST /pull         the app collects the tasks waiting in its inbox
+//   POST /parse       "Smart add": turns one sentence into tasks with Claude (optional)
 //   every minute (cron) it sends an empty "ping" to the phone when a reminder is due
 //
 // Needs: a KV namespace bound as DJ, a secret VAPID_JWK (made by make-keys.html),
 // a variable VAPID_SUBJECT (mailto:your-email), and a cron trigger "* * * * *".
+// Optional, for Smart add: either an AI binding named AI (Cloudflare's own AI, no outside account),
+// or a secret ANTHROPIC_API_KEY for Claude (and, if you like, a variable SMART_MODEL).
+// With neither, /parse answers "not set up" and the app quietly uses its built-in parser.
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -24,13 +26,11 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/') return new Response('Daily Joy push server is running.', { headers: CORS });
-    // Siri / Shortcuts drops a task into your private inbox with a plain link (GET).
-    if (request.method === 'GET' && url.pathname === '/add') return inboxAdd(url, env);
     if (request.method !== 'POST') return reply({ error: 'Use POST' }, 405);
 
     let body;
     try { body = await request.json(); } catch (e) { return reply({ error: 'Bad JSON' }, 400); }
-    if (url.pathname === '/pull') return inboxPull(body, env);
+    if (url.pathname === '/parse') return parseTasks(body, env, request);
     if (url.pathname === '/sync') return sync(body, env);
     if (url.pathname === '/due') return due(body, env);
     if (url.pathname === '/unsubscribe') return unsubscribe(body, env);
@@ -79,23 +79,266 @@ async function due(body, env) {
   return reply({ items: items.map(function (r) { return { title: r.title, time: r.time }; }) });
 }
 
-// Inbox for "Hey Siri, add to Daily Joy". The secret code (made by the app) is the only key; items wait up to 7 days.
+// The phone's private code (made by the app). Smart add uses it to give each phone its daily allowance.
 function goodCode(c) { return /^[a-z0-9]{8,32}$/.test(String(c || '')); }
-async function inboxAdd(url, env) {
-  const code = url.searchParams.get('c'), text = String(url.searchParams.get('t') || '').trim().slice(0, 300);
-  if (!goodCode(code) || !text) return reply({ error: 'Missing code or text' }, 400);
-  const key = 'inbox:' + code;
-  const list = (await env.DJ.get(key, 'json')) || [];
-  list.push(text);
-  await env.DJ.put(key, JSON.stringify(list.slice(-20)), { expirationTtl: 7 * 86400 });
-  return reply({ ok: true, added: text });
+
+// ---------- Smart add: one sentence in, a list of tasks out ----------
+// The Anthropic key lives only here, as a Worker secret. Each phone gets a daily allowance (kept in KV).
+const SMART_DAILY_LIMIT = 200;
+const TASK_SCHEMA = {
+  type: 'object',
+  properties: {
+    tasks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          editOf: { type: 'string' },
+          remove: { type: 'boolean' },
+          done: { type: 'boolean' },
+          date: { type: 'string' },
+          time: { type: 'string' },
+          category: { type: 'string', enum: ['general', 'work', 'home', 'health', 'shopping', 'learning', 'fun'] },
+          priority: { type: 'string', enum: ['low', 'normal', 'high'] },
+          repeat: { type: 'string', enum: ['', 'daily', 'weekdays', 'weekly', 'biweekly', 'monthly'] }
+        },
+        required: ['title', 'editOf', 'remove', 'done', 'date', 'time', 'category', 'priority', 'repeat'],
+        additionalProperties: false
+      }
+    }
+  },
+  required: ['tasks'],
+  additionalProperties: false
+};
+const SMART_RULES = [
+  'You turn one spoken or typed sentence into a to-do list for a personal planner app.',
+  'The sentence may hold one task or several. Return every task as its own item, in the order said.',
+  'Use the person\'s own language for "title". Sentence case: capitalise only the first word and proper names, never every word. Keep names capitalised as the person wrote them (Omar, Sara, Hana). Keep the key detail (what, who, where), for example "Email the boss about the report", not "Email". Drop only filler like "remind me to", "I want you to", "and then", "maybe".',
+  '"date" is YYYY-MM-DD, worked out from the current date and weekday given by the user. A weekday name, with or without "this" or "next" ("Thursday", "this Thursday", "next Thursday"), always means the nearest coming occurrence of that day, never today unless said "today" and never the week after. Example: if today is Tuesday 2026-12-01, "next Thursday" is 2026-12-03. Only skip a week when they say "the week after next", "in two weeks" or "Thursday next week". Look the date up in the list given. If no day is said for a task, or the day is vague ("some day", "sometime", "one day"), use "" (empty).',
+  'A day or time said once can apply to the tasks that follow it when the sentence clearly groups them (for example "tomorrow gym at 6pm and call mom at 8" means both are tomorrow). A time belongs only to the task in the same clause: in "buy bread at 10 and call mom", mom gets no time. Never copy a time to a task that has none.',
+  '"time" is 24-hour HH:MM. When the person gives a clock time with no am/pm (like "6:30" or "at 6") and the task is for today (or no day is said), pick the NEXT moment the clock will show that time after the current time: at 17:30, "6:30" means 18:30; at 08:00, "6:30" means 18:30 (the 06:30 has passed); at 05:00, "6:30" means 06:30; at 23:00, "7" means 07:00 tomorrow, so set date to tomorrow. When the task is for a later day with no am/pm, 1 to 6 means afternoon or evening ("tomorrow at 6:20" is 18:20, "Monday at 3" is 15:00) and 7 to 11 means morning, unless the sentence says otherwise. An explicit am/pm, "morning", "evening" or "tonight" always wins. For social or leisure events (cinema, movie, dinner, party, drinks, concert), a bare hour from 1 to 11 with no am/pm means evening: "cinema at 7" is 19:00. "morning" 09:00, "afternoon" 14:00, "evening" 18:00, "tonight" 20:00. If no time is said, use "". Never invent a time.',
+  '"category" is one of general, work, home, health, shopping, learning, fun. Pick the best fit, or general.',
+  '"priority" is normal unless the person says urgent/important/asap (high) or no rush/whenever (low).',
+  '"repeat" is "" unless they say every day / daily (daily), weekdays (weekdays), every week / every Monday (weekly), every two weeks / every other week / biweekly (biweekly), every month (monthly). For a weekly repeat on a named day, set "date" to that day\'s next occurrence.',
+  'Never merge unrelated tasks and never split one task in two ("salt and pepper" is one item).',
+  'When one activity is said at several times ("calls at 9, 11 and 1"), make one task per time, and put the time in each title, for example "Client call at 9", "Client call at 11", "Client call at 1".',
+  'Changing an open task: the message may list "Open tasks" with an id each. If the sentence changes one of them (for example "pick up mom" was added and the person now says "I will pick up mom at 6"), do not make a new task. Return that task with "editOf" set to the id from the list, and the new values. Leave "date" or "time" empty when the sentence does not change them, and repeat the old title when the title does not change. A plainly new request ("also buy milk") is a new task with "editOf" empty. Only use an id from the list. For every task that is not an edit, "editOf" is empty.',
+  'Deleting a task: when the person cancels, deletes or removes one of the open tasks ("cancel the gym", "delete pick up mom", "forget the dentist"), return that task with "editOf" set to its id, its own title, and "remove" true. Use "remove" true only for that, and only for a task in the list. For every other task "remove" is false.',
+  'Finishing a task: when the person says they already did one of the open tasks ("I washed the car", "I called mom", "done with the report", "finished the gym", "I paid the bill"), return that task with "editOf" set to its id, its own title, and "done" true. Match by meaning: "washed the car" matches the open task "Wash the car". Use "done" true only for a task in the list that the person says is finished. A plain new request ("wash the car tomorrow") is a new task, not done. For every other task "done" is false.',
+  'Priority of an open task: the list shows each task priority. "Raise", "increase" or "make it urgent or important" moves it up (low to normal, normal to high). "Lower", "reduce" or "no rush" moves it down (high to normal, normal to low). Return that task with "editOf", its own title, and the new "priority". When the sentence says nothing about priority, repeat the priority shown in the list.',
+  'If the sentence holds no task at all, return an empty list.'
+].join('\n');
+
+async function parseTasks(body, env, request) {
+  if (!env.ANTHROPIC_API_KEY && !env.AI) return reply({ error: 'not_set_up' }, 503);
+  const text = String(body.text || '').replace(/\s+/g, ' ').trim().slice(0, 600);
+  if (!text) return reply({ error: 'No text' }, 400);
+
+  // Daily allowance per phone (its private code), or per network address when there is no code.
+  const who = goodCode(body.code) ? String(body.code) : 'ip-' + (request.headers.get('CF-Connecting-IP') || 'unknown');
+  const day = new Date().toISOString().slice(0, 10);
+  const rlKey = 'rl:' + who + ':' + day;
+  const used = parseInt(await env.DJ.get(rlKey), 10) || 0;
+  if (used >= SMART_DAILY_LIMIT) return reply({ error: 'limit' }, 429);
+  await env.DJ.put(rlKey, String(used + 1), { expirationTtl: 2 * 86400 });
+
+  const now = String(body.now || '').slice(0, 40), weekday = String(body.weekday || '').slice(0, 12), tz = String(body.tz || '').slice(0, 60);
+  // The phone may also send its open tasks, so a sentence like "I will pick up mom at 6" can edit one instead of adding one.
+  const openTasks = (Array.isArray(body.open) ? body.open : []).filter(function (o) { return o && /^[A-Za-z0-9_-]{1,64}$/.test(String(o.id || '')); }).slice(0, 30);
+  const openIds = {};
+  openTasks.forEach(function (o) { openIds[String(o.id)] = 1; });
+  const openLines = openTasks.map(function (o) {
+    const when = o.date ? ' (' + String(o.date).slice(0, 10) + (o.time ? ' ' + String(o.time).slice(0, 5) : '') + ')' : '';
+    return '- id ' + String(o.id) + ': ' + String(o.title || '').replace(/\s+/g, ' ').slice(0, 120) + when + ' [priority: ' + oldPriority(o) + ']';
+  });
+  const question = 'Current local date and time: ' + now + ' (' + weekday + '), time zone ' + tz + '.\n\nDates for the next week (use these for weekday names):\n' + upcomingDays(now) + (openLines.length ? '\n\nOpen tasks (you may edit one of these):\n' + openLines.join('\n') : '') + '\n\nSentence:\n' + text;
+  // Claude when its key is set (best quality); otherwise Cloudflare's own AI, which needs no outside account.
+  const data = env.ANTHROPIC_API_KEY ? await askClaude(env, question) : await askWorkersAI(env, question);
+  if (!data || data.error) {
+    // The AI failed, so this try does not count against the phone's daily allowance.
+    try { await env.DJ.put(rlKey, String(used), { expirationTtl: 2 * 86400 }); } catch (e) {}
+    return reply({ error: (data && data.error) || 'bad_output' }, (data && data.status) || 502);
+  }
+
+  const out = (Array.isArray(data.tasks) ? data.tasks : []).slice(0, 12).map(function (t) {
+    return {
+      title: String(t.title || '').trim().slice(0, 200),
+      editOf: openIds[String(t.editOf || '')] ? String(t.editOf) : '',
+      remove: t.remove === true && t.done !== true,
+      done: t.done === true,
+      date: /^\d{4}-\d{2}-\d{2}$/.test(t.date) ? t.date : '',
+      time: /^([01]\d|2[0-3]):[0-5]\d$/.test(t.time) ? t.time : '',
+      category: ['general', 'work', 'home', 'health', 'shopping', 'learning', 'fun'].indexOf(t.category) >= 0 ? t.category : 'general',
+      priority: ['low', 'normal', 'high'].indexOf(t.priority) >= 0 ? t.priority : 'normal',
+      repeat: ['daily', 'weekdays', 'weekly', 'biweekly', 'monthly'].indexOf(t.repeat) >= 0 ? t.repeat : ''
+    };
+  }).filter(function (t) { return t.title && !((t.remove || t.done) && !t.editOf); });   // a delete or "done" with no matching open task is dropped, never added
+  out.forEach(function (t) { t.title = stripTime(t.title, !!t.time); t.title = t.title.charAt(0).toUpperCase() + t.title.slice(1); });
+  fixNames(out, text);
+  fixClockTimes(out, text, now);
+  // Edits: keep the task's own title when the AI only added the time to it ("Pick up mom at 6").
+  // An "edit" that changes nothing is shown as a new task instead, so a real request is never silently lost;
+  // the person can tap the x on it in the confirm sheet.
+  const openById = {};
+  openTasks.forEach(function (o) { openById[String(o.id)] = o; });
+  out.forEach(function (t) {
+    const o = t.editOf ? openById[t.editOf] : null;
+    if (!o) return;
+    const oldTitle = String(o.title || '').trim();
+    if (t.remove || t.done) {   // cancel / delete / finished: only the id matters, the rest is the task's own
+      t.title = oldTitle || t.title; t.date = ''; t.time = ''; t.category = 'general'; t.priority = oldPriority(o); t.repeat = '';
+      return;
+    }
+    if (oldTitle && t.title.toLowerCase().indexOf(oldTitle.toLowerCase()) === 0) t.title = oldTitle;
+    t.priority = newPriority(oldPriority(o), text);   // decided here in code, not by the AI
+    const sameTitle = t.title.toLowerCase() === oldTitle.toLowerCase();
+    const sameDate = !t.date || t.date === o.date;
+    const sameTime = !t.time || t.time === o.time;
+    if (sameTitle && sameDate && sameTime && t.priority === oldPriority(o) && t.category === 'general') t.editOf = '';
+    else t.title = stripTime(t.title, !!(t.time || o.time));
+  });
+  return reply({ tasks: out });
 }
-async function inboxPull(body, env) {
-  if (!goodCode(body.code)) return reply({ items: [] });
-  const key = 'inbox:' + body.code;
-  const list = (await env.DJ.get(key, 'json')) || [];
-  if (list.length) await env.DJ.delete(key);
-  return reply({ items: list });
+
+// Priority of an open task: the phone sends it as 'low' | 'normal' | 'high'.
+function oldPriority(o) { return ['low', 'normal', 'high'].indexOf(o && o.priority) >= 0 ? o.priority : 'normal'; }
+// What the sentence does to the priority of a task that is being edited. Nothing said means no change.
+function newPriority(old, text) {
+  const lvl = ['low', 'normal', 'high'];
+  const i = lvl.indexOf(old);
+  const named = /\bpriority\b[^.!?]*?\b(?:to|as)\s+(low|normal|high|urgent|important)\b/i.exec(text);
+  if (named) return /^(low)$/i.test(named[1]) ? 'low' : /^(normal)$/i.test(named[1]) ? 'normal' : 'high';
+  if (/\b(?:high|top)\s+priority\b|\b(?:make|mark|set)\s+(?:it|this|that)?\s*(?:as\s+)?(?:urgent|important|high)\b/i.test(text)) return 'high';
+  if (/\blow\s+priority\b|\b(?:make|mark|set)\s+(?:it|this|that)?\s*(?:as\s+)?low\b/i.test(text)) return 'low';
+  if (/\b(?:normal|regular|default)\s+priority\b/i.test(text)) return 'normal';
+  if (/\b(?:raise|increase|upgrade|bump(?:\s+up)?|boost|higher|more\s+important|more\s+urgent|prioriti[sz]e)\b/i.test(text)) return lvl[Math.min(2, i + 1)];
+  if (/\b(?:lower|reduce|decrease|downgrade|less\s+important|less\s+urgent|deprioriti[sz]e|no\s+rush|not\s+urgent)\b/i.test(text)) return lvl[Math.max(0, i - 1)];
+  return old;
+}
+
+// The AI sometimes lowercases a name ("Meet omar"). A word the person wrote with a capital letter in the middle
+// of the sentence (a name, a weekday) keeps that capital in the titles. The first word of a sentence is skipped.
+function fixNames(tasks, text) {
+  const caps = {};
+  const re = /[A-Za-z\u00C0-\u024F]+/g;
+  let m;
+  while ((m = re.exec(text))) {
+    const w = m[0];
+    if (w.length < 2 || w[0] !== w[0].toUpperCase() || w[0] === w[0].toLowerCase()) continue;
+    if (m.index === 0 || /[.!?]\s*$/.test(text.slice(0, m.index))) continue;
+    caps[w.toLowerCase()] = w;
+  }
+  tasks.forEach(function (t) {
+    t.title = t.title.replace(re, function (w) { return Object.prototype.hasOwnProperty.call(caps, w.toLowerCase()) ? caps[w.toLowerCase()] : w; });
+  });
+}
+
+// Plain clock times ("6:30", "at 3") with no am/pm or part of the day are settled here in code, not by the AI:
+// for today it is the NEXT time the clock shows it, for a later day 1-6 is afternoon/evening and 7-11 is morning.
+// If the sentence says am/pm/morning/evening/etc. we trust the AI's reading.
+function fixClockTimes(tasks, text, now) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(now);
+  if (!m) return;
+  if (/\d\s*(a\.?m\.?|p\.?m\.?)(?![a-z])|\b(morning|noon|afternoon|evening|tonight|midnight)\b/i.test(text)) return;
+  if (/\b[01]\d:[0-5]\d\b|\b2[0-3]:[0-5]\d\b/.test(text)) return;   // typed in 24-hour style, like 08:00 or 18:30
+  const today = m[1] + '-' + m[2] + '-' + m[3], nowMin = +m[4] * 60 + +m[5];
+  tasks.forEach(function (t) {
+    if (!t.time) return;
+    let h = +t.time.slice(0, 2);
+    const mi = +t.time.slice(3);
+    // The AI may have already turned "6:30" into 18:30. If the sentence only says 6 (not 18), go back to the 12-hour reading.
+    if (h >= 13 && h <= 23 && new RegExp('(^|[^\\d])' + (h - 12) + '(?!\\d)').test(text) && !new RegExp('(^|[^\\d])' + h + '(?!\\d)').test(text)) h -= 12;
+    // Social plans (cinema, dinner, party...) at a bare hour are evening plans: "cinema at 7" is 19:00.
+    if (/\b(cinema|movie|dinner|party|concert|drinks|date|wedding|game)\b/i.test(t.title) && h >= 1 && h <= 11) {
+      t.time = ('0' + (h + 12)).slice(-2) + ':' + ('0' + mi).slice(-2);
+      return;
+    }
+    if (h < 1 || h > 11) return;   // 12 and 13+ are left alone; only 1 to 11 can mean two times of day
+    const date = t.date || today;
+    let hour = h;
+    if (date === today) {
+      if (h * 60 + mi > nowMin) hour = h;                          // the morning one is still ahead
+      else if ((h + 12) * 60 + mi > nowMin) hour = h + 12;         // the evening one is still ahead
+      else { hour = h; t.date = addDays(today, 1); }               // both passed: tomorrow morning
+    } else if (h <= 6 && !t.repeat) hour = h + 12;   // a repeating routine at 6:30 ("weekdays at 6:30") is a morning one
+    t.time = ('0' + hour).slice(-2) + ':' + ('0' + mi).slice(-2);
+  });
+}
+// The time belongs in the time field, not the name: "Check Claude at 4pm" with a time becomes "Check Claude".
+// Only runs when the task has a time, and never leaves the title empty.
+function stripTime(title, hasTime) {
+  if (!hasTime) return title;
+  const cleaned = title
+    .replace(/\s+(?:at|by|@)\s+\d{1,2}(?::[0-5]\d)?\s*(?:a\.?m\.?|p\.?m\.?)?(?![\w:])/gi, '')
+    .replace(/\s+(?:at|by)\s+(?:noon|midnight|morning|afternoon|evening|tonight)\b/gi, '')
+    .replace(/\s+(?:tonight|this (?:morning|afternoon|evening))\s*$/i, '')
+    .replace(/\s+/g, ' ').trim();
+  return cleaned || title;
+}
+function addDays(ymd, n) {
+  const p = ymd.split('-');
+  return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]) + n * DAY).toISOString().slice(0, 10);
+}
+
+// Lists today and the next 7 days with their weekday names, so the model looks dates up instead of counting.
+function upcomingDays(now) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(now);
+  if (!m) return '(unknown)';
+  const base = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const lines = [];
+  for (let i = 0; i < 8; i++) {
+    const d = new Date(base + i * DAY);
+    const label = i === 0 ? ' (today)' : i === 1 ? ' (tomorrow)' : '';
+    lines.push(names[d.getUTCDay()] + ' ' + d.toISOString().slice(0, 10) + label);
+  }
+  return lines.join('\n');
+}
+
+// Claude (Opus 5.5 unless SMART_MODEL says otherwise). Returns the parsed object, or { error, status }.
+async function askClaude(env, question) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(function () { ctrl.abort(); }, 25000);
+  let res;
+  try {
+    res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: env.SMART_MODEL || 'claude-opus-5-5',
+        max_tokens: 4000,
+        system: SMART_RULES,
+        output_config: { effort: 'low', format: { type: 'json_schema', schema: TASK_SCHEMA } },
+        messages: [{ role: 'user', content: question }]
+      })
+    });
+  } catch (e) {
+    return { error: 'upstream_timeout', status: 504 };
+  } finally { clearTimeout(timer); }
+  if (!res.ok) return { error: 'upstream_' + res.status, status: 502 };
+
+  let msg;
+  try { msg = await res.json(); } catch (e) { return { error: 'bad_upstream', status: 502 }; }
+  if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') return { error: 'unusable', status: 502 };
+  const block = (msg.content || []).filter(function (b) { return b.type === 'text'; })[0];
+  try { return JSON.parse(block.text); } catch (e) { return { error: 'bad_output', status: 502 }; }
+}
+
+// Cloudflare Workers AI (needs an AI binding named AI). Its JSON mode returns the parsed object under "response".
+async function askWorkersAI(env, question) {
+  let out;
+  try {
+    out = await env.AI.run(env.AI_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
+      messages: [{ role: 'system', content: SMART_RULES }, { role: 'user', content: question }],
+      response_format: { type: 'json_schema', json_schema: TASK_SCHEMA },
+      max_tokens: 1500
+    });
+  } catch (e) { return { error: 'upstream_ai', status: 502 }; }
+  const data = out && out.response;
+  if (data && typeof data === 'object') return data;
+  try { return JSON.parse(String(data || '')); } catch (e) { return { error: 'bad_output', status: 502 }; }
 }
 
 async function unsubscribe(body, env) {
