@@ -1,88 +1,137 @@
-# Daily Joy: Alerts when the app is closed
+<p align="center">
+  <img src="docs/icon.png" width="120" alt="Daily Joy icon">
+</p>
 
-Alerts need a small free server (a Cloudflare Worker) that sends a ping to your phone at reminder time.
-Until you finish these steps, the "Alerts when closed" menu item shows "not set up yet" and nothing else changes.
+<h1 align="center">Daily Joy</h1>
 
-You need: a free Cloudflare account, and the iPhone app installed on the Home Screen (iOS 16.4 or newer).
+<p align="center"><b>Your cheerful little planner.</b><br>
+A free to-do app and reminder that installs on your iPhone Home Screen. No App Store and no account needed.</p>
 
-## 1. Make the keys
+<p align="center">
+  <a href="https://1811000.github.io/Daily-Joy/"><b>Open Daily Joy</b></a> &nbsp;|&nbsp;
+  <a href="docs/Daily-Joy-iPhone-Install-Guide.pdf"><b>iPhone install guide (PDF)</b></a>
+</p>
 
-1. Open `push-server\make-keys.html` in your browser (double-click it).
-2. Click **Make keys**.
-3. Copy box 1 into a private note. This is the secret key.
-4. Copy box 2. This is the public key.
+---
 
-## 2. Create the Worker
+## What it does
 
-1. Go to https://dash.cloudflare.com, sign in, then **Workers & Pages > Create > Worker**. Name it `dailyjoy-push`, then **Deploy**.
-2. Click **Edit code**, delete everything in the editor, and paste the whole of `push-server\worker.js`. Click **Deploy**.
-3. Note the address shown, for example `https://dailyjoy-push.yourname.workers.dev`.
+- **Add tasks the easy way.** Type or speak naturally: *"Gym at 6pm tomorrow"*. You can even say several tasks in one sentence.
+- **Smart add (AI).** Tap the microphone and say a whole sentence like *"Tomorrow gym at 6pm, call mom after that and buy milk Friday morning"*. An AI splits it into separate tasks with the right days and times, and you confirm them before they are saved. You can also change a task by sentence, like *"change check Claude to 5pm"*, cancel or delete one (*"cancel the gym"*), mark one done (*"I washed the car"*), or raise or lower its priority (*"raise the priority of check Claude"*). Changes update the existing task instead of adding a new one. Optional, and it falls back to the built-in parser when it is off or offline. When the phone has no connection at all (no Wi-Fi and no cellular), a small notice asks you to connect so Smart add can work.
+- **Swipe to act.** Swipe left to finish a task. Swipe right to pin it to the top of the day (swipe right again to unpin).
+- **Tap a task to edit it.** Change the time, add notes, make it repeat, or pick a category.
+- **Reminders and alarms.** An alarm card with a chime appears when a task is due.
+- **Alerts when the app is closed.** Optional push notifications (see [Alerts](#alerts-when-the-app-is-closed)).
+- **Keep reminding.** Tap the bell on a task and it keeps nudging you until you finish it.
+- **Someday.** A separate place for things you want to do *one day*, so they stay out of your daily plan (see [Someday](#someday)).
+- **Your Joy.** Finish tasks to earn XP, level up, collect badges and grow a little companion that cheers you on.
+- **Themes.** Seven colour themes (Candy, Ocean, Forest, Sunset, Lavender, Mono and Christmas), each with light and dark.
+- **Daily rhythm.** Morning briefing, evening wrap-up and a weekly recap.
+- **Friendly start.** A welcome screen asks for your name, then a short tour shows the basics. You can replay it any time from the menu.
+- **Search.** Find any task, note, Someday idea or Dreams done from Menu > Search.
+- **Coming up.** See all your future tasks in one list from Menu > Coming up.
+- **Recently removed.** Deleted tasks are kept for 30 days. Bring them back from Menu > Recently removed, even if you missed the Undo button.
+- **Tidy list.** Finished tasks sit in a "Done" section you can fold away with one tap, and an add bar slides up at the bottom when you scroll down a long day.
+- **Your data, your phone.** Light and dark themes, a voice language option, calendar sharing, and export/import of a `.json` backup (it also carries your level, badges and theme).
 
-## 3. Add storage
+## Install on iPhone
 
-1. In the Cloudflare dashboard go to **Storage & Databases > KV > Create**. Name it `dailyjoy`.
-2. Back on the Worker, go to **Settings > Bindings > Add > KV namespace**. Variable name: `DJ`. Choose the `dailyjoy` namespace. Save.
+It takes about 2 minutes. Open the link in **Safari**. WhatsApp's own browser cannot add apps to the Home Screen.
 
-## 4. Add the secrets and the timer
+1. Open the link in WhatsApp.
+2. Tap the compass to open it in Safari.
+3. Tap the **Share** button.
+4. Choose **Add to Home Screen**.
+5. Tap **Add**.
+6. Find the Daily Joy icon on your Home Screen and open it from there.
+7. Say hello and enter your name.
+8. Tap **Next** through the short tour. On the **Reminders** page, tapping **Next** turns on alerts by itself.
+9. When iPhone asks, tap **Allow**. (Missed it? Open the menu and tap **Alerts when closed**.)
 
-1. **Settings > Variables and Secrets > Add**:
-   - Type **Secret**, name `VAPID_JWK`, value = box 1 from step 1.
-   - Type **Text**, name `VAPID_SUBJECT`, value `mailto:` followed by your email.
-2. **Settings > Triggers > Add Cron Trigger**: `* * * * *` (every minute). Save.
+| | | |
+|:--:|:--:|:--:|
+| <img src="docs/step1.png" width="260"><br>**1. Open the link** | <img src="docs/step2.png" width="260"><br>**2. Open in Safari** | <img src="docs/step3.png" width="260"><br>**3. Tap Share** |
+| <img src="docs/step4.png" width="260"><br>**4. Add to Home Screen** | <img src="docs/step5.png" width="260"><br>**5. Tap Add** | <img src="docs/step6.png" width="260"><br>**6. Find the icon** |
+| <img src="docs/step7.png" width="260"><br>**7. Enter your name** | <img src="docs/step8.png" width="260"><br>**8. Turn on alerts** | <img src="docs/step9.png" width="260"><br>**9. Tap Allow** |
 
-## 5. Connect the app
+A printable version of these steps is in [docs/Daily-Joy-iPhone-Install-Guide.pdf](docs/Daily-Joy-iPhone-Install-Guide.pdf).
 
-1. In `web\app.js`, find these lines near the top and fill them in:
-   ```
-   var PUSH_SERVER = 'https://dailyjoy-push.yourname.workers.dev';
-   var VAPID_PUBLIC = '<box 2 from step 1>';
-   ```
-2. In `web\sw.js`, set the same address: `var PUSH_SERVER = 'https://dailyjoy-push.yourname.workers.dev';`
-3. Copy both files to `publish\`, then upload them to GitHub Pages as before.
+> The pictures are illustrated mock-ups. Your iPhone's screens may look slightly different depending on the iOS version.
 
-## 6. Test on the phone
+## Using the app
 
-1. Delete the old Daily Joy icon from the Home Screen and add it again from Safari (so it runs as an app).
-2. Open it, then **menu > Alerts when closed**. Allow notifications when asked.
-3. Add a task for 2 or 3 minutes from now with a time. Close the app completely.
-4. The alert should arrive at the time you set.
+| I want to... | Do this |
+|---|---|
+| Add a task | Type it, or tap the microphone and say it. Include a time or day in plain words. A floating microphone also sits at the bottom right, always in reach. Tap the microphone again to cancel. When you scroll down, an add bar appears at the bottom so you don't have to scroll back up. |
+| Hide finished tasks | Tap **Done · N** above them to fold or unfold the list. |
+| Finish a task | Swipe it left. |
+| Pin it to the top (Top 3) | Swipe it right. Swipe right again to unpin. |
+| Move it to another day | Tap the task and pick the day. |
+| Change time, notes, repeat or category | Tap the task. |
+| Repeat a task | Pick Daily, Weekdays, Weekly, Every 2 weeks or Monthly in the Repeat chip, or just type *"Bins every other Monday"*, *"Dentist fortnightly"* or *"Gym every day"*. |
+| Catch up on tasks left from earlier days | Tap **Review** on the "unfinished tasks from earlier days" banner. Tap a day to open it, tap a task to bring just that one to today, or tap **Bring all to today**. |
+| Move everything unfinished to tomorrow | Menu > Move unfinished to tomorrow. |
+| Get back a deleted task | Menu > Recently removed. Tap a task to restore it, or **Restore all**. Kept for 30 days. To erase them for good, tap **Delete all forever** (it asks you to tap twice). |
+| See everything coming up | Menu > Coming up. Every unfinished task from today onward, grouped by day. Tap a day to open it, or a task to edit it. A repeating task is listed once, with its repeat. |
+| Find a task, note or idea | Menu > Search. Type a few letters. |
+| See your week | Menu > Weekly recap. |
+| Replay the tour | Menu > Welcome tour. |
+| Check the alarm sound | Menu > Test alarm sound. |
+| Save an idea for one day | Say or type *"someday learn guitar"* (or *"one day visit Japan in March"*), or open Menu > Someday. |
+| Move a task to Someday | Tap the task, then **Move to Someday**. |
+| Change the colours | Menu > Themes. |
+| See your level and badges | Tap the level bar under your name, the day's progress ring, or Menu > Your Joy. |
+| Back up or move your tasks | Menu > Backup > Export / Import. |
 
-## Notes
+## Someday
 
-- Alerts only work when the app is installed to the Home Screen. iPhone does not allow them in Safari tabs.
-- The server only sees the reminder titles and times you have, and only for your own phone.
-- If something fails, the Worker's **Logs** tab in Cloudflare shows the errors.
+Someday holds the things you want to do *one day*. They never appear in your daily plan until you choose to plan them.
 
-## Update for v26au (Siri inbox removed)
-The Siri inbox (the /add and /pull endpoints) is gone from both the app and the worker. This update is optional and nothing breaks if you skip it. To tidy up, paste the new worker.js into Cloudflare (Edit code) and Deploy. Nothing else changes; your keys and KV stay.
+- **Add an idea.** Open Menu > Someday and type it, or just say or type *"someday ..."* or *"one day ..."* anywhere you add tasks. Add *"by March"* or *"in June"* to give it a "maybe by" month. You can also pick the month from a dropdown.
+- **Grouped by category.** Ideas sit in collapsible groups, with chips at the top to filter by category.
+- **Notes.** Tap an idea to rename it, change its category or priority, set the month, or add notes.
+- **Swipe.** Swipe right to plan it for a day (today or another). Swipe left to delete it (with Undo).
+- **Reorder.** Drag the grip to put ideas in your own order within a category (for ideas with no month).
+- **Tick it off.** Finished ideas move to the **Dreams done** history.
+- **In your briefing.** If some ideas are marked "maybe by" this month, the morning briefing tells you how many.
 
-## Update for v26u (mark done by sentence)
-The worker can now mark an open task done when you say you did it (*"I washed the car"*). Paste the new `worker.js` into Cloudflare (**Edit code**) and **Deploy**.
+## Alerts when the app is closed
 
-## Update for v26s (cancel and priority by sentence)
-The worker can now also delete a task (*"cancel the gym"*) and raise or lower its priority (*"raise the priority of check Claude"*). Paste the new `worker.js` into Cloudflare (**Edit code**) and **Deploy**. Nothing else changes.
+The app always rings while it is open. To also get alerts when it is closed, you need:
 
-## Update for v26p (Smart add with AI)
-The worker gained `/parse`, which turns one sentence ("Tomorrow gym at 6pm, call mom after that and buy milk Friday morning") into separate tasks. The app shows them for you to confirm before saving.
+- the app installed on the **Home Screen** (iPhone does not allow alerts in a Safari tab),
+- **iOS 16.4 or newer**,
+- a tiny free server (a Cloudflare Worker) that sends the ping at reminder time.
 
-It can use either of two AI engines. Pick one:
+The server code is in [`push-server/`](push-server/). Follow [push-server/README.md](push-server/README.md) to set it up. It takes about 15 minutes and is a one-time job. Until it is set up, the "Alerts when closed" item simply says "not set up yet" and everything else works as normal.
 
-**Option A: Cloudflare's own AI (no outside account, no key)**
-1. Paste the new `worker.js` into Cloudflare (**Edit code**) and **Deploy**.
-2. On the Worker: **Settings > Bindings > Add > Workers AI**. Variable name: `AI`. Save and deploy.
-3. Optional: a **Text** variable `AI_MODEL` to choose another model (default `@cf/meta/llama-3.3-70b-instruct-fp8-fast`).
-4. Check the usage in the Cloudflare dashboard. Workers AI includes a free daily allowance, and paid use is billed by Cloudflare.
+## Good to know
 
-**Option B: Claude (higher quality, needs an Anthropic API key)**
-1. Make an API key at https://console.anthropic.com (**API Keys > Create Key**). Copy it once; it is shown only once.
-2. On the Worker: **Settings > Variables and Secrets > Add**, Type **Secret**, name `ANTHROPIC_API_KEY`, value = the key. Save and deploy.
-3. Optional: a **Text** variable `SMART_MODEL` to use a different Claude model (default `claude-opus-5-5`).
-4. In the Anthropic console, set a monthly spend limit so costs can never surprise you.
+- **Privacy:** tasks are stored on your phone only. If you turn on alerts, the server sees just the reminder titles and times for your own phone, and nothing else. Typed tasks always use the built-in parser on your phone. With Smart add on, the sentence you speak with the microphone, plus the titles and times of up to 30 of your open tasks (so it can tell when you are changing one), are sent through the server to an AI model to be understood, and are not stored. You can turn Smart add off in the menu.
+- **iPhone limits:** iOS does not allow buttons inside notifications, widgets, or vibration from web apps. Sounds play only after you have touched the screen.
+- **Updates:** when a new version is published, the app shows "A new version is ready". Tap it to update. Your tasks stay.
+- **Moving to a new phone:** use Menu > Backup > Export, then Import on the new phone. The backup holds your tasks, your Someday ideas, your Dreams done history, and your level, badges and theme. Importing it on the new phone restores them, and never lowers your progress.
 
-If both are set, Claude is used. If neither is set, `/parse` answers "not set up" and the app silently uses its built-in parser.
+## For the developer
 
-Notes:
-- Keys and bindings live only in Cloudflare. They are never in the app or on GitHub.
-- Each phone may use Smart add up to 200 times a day (change `SMART_DAILY_LIMIT` in `worker.js`).
-- Only the sentence itself, the phone's date, weekday and time zone, and the id, title, day and time of up to 30 open tasks (used to edit a task by sentence) are sent. Nothing is stored except a daily counter.
-- Smart add can also be turned off in the app menu.
+Daily Joy is a plain HTML, CSS and JavaScript web app (a PWA). There is no build step.
+
+```
+index.html            the page
+app.js                all the app logic
+styles.css            the look
+sw.js                 service worker (offline, updates, push)
+manifest.webmanifest  install info
+icons/                app icons
+cal.html              calendar share helper
+push-server/          optional Cloudflare Worker for closed-app alerts and Smart add
+docs/                 install guide pictures and PDF
+```
+
+- **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
+- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26bc` to `dailyjoy-v26bd`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
+- **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
+
+---
+
+<p align="center">Developed by <b>Asser Sameh</b><br>Made with 💖 &middot; Daily Joy</p>
