@@ -499,6 +499,20 @@ textarea.field { resize: vertical; min-height: 84px; }
 .sheet-actions .btn { flex: 1; }
 .sheet-actions .btn.danger { flex: 0 0 auto; }
 .muted { color: var(--sub); font-size: 13.5px; }
+/* Someday sheet */
+.sd-item { position: relative; display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 10px 10px 10px 16px; border-radius: 14px; background: var(--soft); overflow: hidden; }
+.sd-item::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--cc); }
+.sd-item .check { width: 28px; height: 28px; margin-top: 0; background: transparent; }
+.sd-body { flex: 1; min-width: 0; cursor: pointer; }
+.sd-body .t-title { font-size: 15.5px; }
+.sd-sub { margin-top: 2px; font-size: 12.5px; }
+.sd-go { flex: 0 0 auto; white-space: nowrap; background: var(--card); }
+.sd-add { margin-top: 8px; align-items: flex-end; }
+.sd-lab { display: block; font-size: 12px; font-weight: 700; color: var(--sub); min-width: 0; }
+.sd-lab .field { margin-top: 4px; font-weight: 500; color: var(--text); }
+.sd-msg { margin: 0 0 10px; padding: 8px 12px; border-radius: 12px; background: color-mix(in srgb, var(--success) 16%, transparent); font-weight: 700; font-size: 14px; }
+.sd-msg[hidden] { display: none; }
+.sd-empty { text-align: center; margin: 18px 0 4px; }
 .cal-btn { width: 100%; margin-top: 10px; }
 .cal-btn[hidden] { display: none; }
 

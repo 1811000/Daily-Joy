@@ -182,6 +182,8 @@
   // ---------- State ----------
   var tasks = load();
   var series = loadSeries();
+  var SOMEDAY = 'dailyjoy.someday';
+  var someday = loadSomeday();
   var view = today();
   var filter = 'all', catFilter = null;
   var newCat = 'general', newPrio = 1, newTime = '', newRepeat = '';
@@ -964,7 +966,7 @@
 
   // ---------- Export / Import ----------
   function exportTasks() {
-    var json = JSON.stringify(tasks, null, 2);
+    var json = JSON.stringify(tasks.concat(someday.map(sdExport)), null, 2);
     var name = 'daily-joy-tasks-' + key(today()) + '.json';
     var file;
     try { file = new File([json], name, { type: 'application/json' }); } catch (e) { file = null; }
@@ -976,7 +978,7 @@
     var a = document.createElement('a');
     a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
-    say('Exported ' + tasks.length + ' task' + (tasks.length === 1 ? '' : 's') + ' 📦');
+    say('Exported ' + (tasks.length + someday.length) + ' item' + (tasks.length + someday.length === 1 ? '' : 's') + ' 📦');
   }
   function importTasks(file) {
     var r = new FileReader();
@@ -987,10 +989,18 @@
         data = JSON.parse(text);
         if (!Array.isArray(data)) throw new Error('not a list');
       } catch (e) { say('That file doesn’t look like a task list 🤔'); return; }
-      var added = 0, updated = 0, skipped = 0;
+      var added = 0, updated = 0, skipped = 0, sdAdded = 0;
       var undo = withUndo('', function () {
         data.forEach(function (raw) {
           if (!raw || typeof raw !== 'object') return;
+          if (raw.Someday === true) {
+            var sdn = normSomeday(raw), sdHadId = !!(raw.Id && /^[A-Za-z0-9_-]{1,64}$/.test(String(raw.Id)));
+            var sdCur = sdFind(sdn.Id);
+            if (sdCur) Object.assign(sdCur, sdn);
+            else if (!sdHadId && someday.some(function (x) { return x.Title === sdn.Title && x.Category === sdn.Category; })) skipped++;
+            else { someday.push(sdn); sdAdded++; }
+            return;
+          }
           var hadId = !!(raw.Id && /^[A-Za-z0-9_-]{1,64}$/.test(String(raw.Id)));
           var t = normalize(raw), cur = find(t.Id);
           // No usable Id (older or hand-made backup): a task with the same title, day and time counts as the same one.
@@ -1001,7 +1011,8 @@
           if (cur) { Object.assign(cur, t); updated++; } else { tasks.push(t); added++; }
         });
       });
-      say('Imported: ' + added + ' new, ' + updated + ' updated' + (skipped ? ', ' + skipped + ' already there' : '') + ' 📥', undo);
+      if (sdAdded) saveSomeday();
+      say('Imported: ' + added + ' new, ' + updated + ' updated' + (sdAdded ? ', ' + sdAdded + ' someday' : '') + (skipped ? ', ' + skipped + ' already there' : '') + ' 📥', undo);
     };
     r.readAsText(file);
   }
@@ -1285,6 +1296,203 @@
     }).catch(function () {});
   }
 
+  // ---------- Someday: ideas for "one day", kept out of the daily plan ----------
+  // They are not tasks: no date, no ring, no overdue, no reminders. Pick a day and one becomes a normal task.
+  function normSomeday(o) {
+    o = o || {};
+    return {
+      Id: (o.Id && /^[A-Za-z0-9_-]{1,64}$/.test(String(o.Id))) ? String(o.Id) : newId(),
+      Title: String(o.Title || '').trim().slice(0, 200) || 'Untitled',
+      Category: cat(o.Category).key,
+      Priority: [0, 1, 2].indexOf(+o.Priority) >= 0 ? +o.Priority : 1,
+      MaybeBy: /^\d{4}-(0[1-9]|1[0-2])$/.test(String(o.MaybeBy || '')) ? String(o.MaybeBy) : '',
+      Created: +o.Created || nowTicks()
+    };
+  }
+  function loadSomeday() {
+    try { var a = JSON.parse(localStorage.getItem(SOMEDAY) || '[]'); return Array.isArray(a) ? a.map(normSomeday) : []; }
+    catch (e) { return []; }
+  }
+  function saveSomeday() {
+    try { localStorage.setItem(SOMEDAY, JSON.stringify(someday)); }
+    catch (e) { say('Could not save on this device 😢'); }
+  }
+  function sdFind(id) { for (var i = 0; i < someday.length; i++) if (someday[i].Id === id) return someday[i]; return null; }
+  function sdExport(s) {
+    // Task-shaped, so older versions and the PC app still read the file (they show it as a task for today).
+    return { Id: s.Id, Title: s.Title, Notes: '', Date: key(today()), Time: '', Priority: s.Priority, Done: false,
+             Created: s.Created, Category: s.Category, Someday: true, MaybeBy: s.MaybeBy };
+  }
+  function monthLabel(m) { return MON[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4); }
+  // Items with a "maybe by" month first (soonest first), then the rest in the order they were added.
+  function sdSort(a, b) {
+    if (a.MaybeBy && b.MaybeBy && a.MaybeBy !== b.MaybeBy) return a.MaybeBy < b.MaybeBy ? -1 : 1;
+    if (a.MaybeBy && !b.MaybeBy) return -1;
+    if (!a.MaybeBy && b.MaybeBy) return 1;
+    return a.Created - b.Created;
+  }
+  var sdDraft = { Category: 'general' };
+
+  // Finishing an idea straight from the list: pay XP once, but never a perfect-day bonus.
+  function somedayPay(it) {
+    var out = { xp: 0, levelUp: 0, badges: [] };
+    var k = 'someday|' + it.Id;
+    if (!game || game.paid[k]) return out;
+    game.paid[k] = 1;
+    var keys = Object.keys(game.paid);
+    if (keys.length > 1500) keys.slice(0, keys.length - 1500).forEach(function (x) { delete game.paid[x]; });
+    var before = levelOf(game.xp), gain = 5 + 5 * Math.max(0, Math.min(2, +it.Priority || 0));
+    game.total++;
+    if (it.Priority === 2) game.high++;
+    game.xp += gain; out.xp = gain;
+    var after = levelOf(game.xp);
+    if (after > before) out.levelUp = after;
+    var day = tasksOn(key(today())).filter(function (x) { return x.Done; }).length, now = new Date();
+    out.badges = checkBadges(gameStats(day, now.getHours(), now.getDay()), false);
+    saveGame();
+    return out;
+  }
+
+  function somedaySheet(msg, keepScroll) {
+    var prevTop = keepScroll ? $('sheet').scrollTop : 0;
+    var groups = CATS.map(function (c) {
+      var items = someday.filter(function (x) { return x.Category === c.key; }).sort(sdSort);
+      if (!items.length) return '';
+      return '<div class="section-h">' + c.emoji + ' ' + c.name + ' · ' + items.length + '</div>' + items.map(function (x) {
+        var meta = [];
+        if (x.Priority !== 1) meta.push(PRIOS[x.Priority].emoji + ' ' + PRIOS[x.Priority].name);
+        if (x.MaybeBy) meta.push('🗓️ maybe by ' + monthLabel(x.MaybeBy));
+        return '<div class="sd-item" style="--cc:' + c.color + '">' +
+          '<button type="button" class="check" data-id="' + x.Id + '" data-a="done" aria-label="Mark done"></button>' +
+          '<div class="sd-body" data-id="' + x.Id + '" data-a="edit"><div class="t-title">' + esc(x.Title) + '</div>' +
+            (meta.length ? '<div class="muted sd-sub">' + esc(meta.join(' · ')) + '</div>' : '') + '</div>' +
+          '<button type="button" class="btn soft small sd-go" data-id="' + x.Id + '" data-a="plan">Do it on…</button></div>';
+      }).join('');
+    }).join('');
+    var html = '<h2>🌈 Someday</h2>' +
+      '<p class="muted">Things you’ll do one day. They stay out of your daily plan until you pick a day.</p>' +
+      '<div class="sd-msg" id="sdMsg"' + (msg ? '' : ' hidden') + '>' + esc(msg || '') + '</div>' +
+      '<input class="field" id="sdTitle" maxlength="200" placeholder="Add something for one day…" aria-label="New idea">' +
+      '<div class="row sd-add"><label class="sd-lab">Category<select class="field" id="sdCat">' +
+        CATS.map(function (c) { return '<option value="' + c.key + '">' + c.emoji + ' ' + c.name + '</option>'; }).join('') + '</select></label>' +
+        '<label class="sd-lab">Maybe by (optional)<input class="field" type="month" id="sdMonth"></label></div>' +
+      '<button type="button" class="btn primary cal-btn" id="sdAdd">Add to Someday</button>' +
+      (groups || '<p class="muted sd-empty">Nothing here yet. Add something you’d love to do one day 🌈</p>') +
+      '<div class="sheet-actions"><button type="button" class="btn soft" id="sdBack">‹ Settings</button></div>';
+    openSheet(html, function (s) {
+      $('sdCat').value = sdDraft.Category;
+      $('sdCat').onchange = function () { sdDraft.Category = this.value; };
+      function add() {
+        var title = $('sdTitle').value.trim();
+        if (!title) { $('sdTitle').focus(); return; }
+        var m = $('sdMonth').value;
+        someday.push(normSomeday({ Title: title, Category: $('sdCat').value, MaybeBy: m }));
+        saveSomeday();
+        somedaySheet('Added to Someday ✨', false);
+      }
+      $('sdAdd').onclick = add;
+      $('sdTitle').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+      $('sdBack').onclick = menuSheet;
+      s.querySelectorAll('.sd-item [data-a]').forEach(function (b) {
+        b.onclick = function () {
+          var id = b.dataset.id, a = b.dataset.a;
+          if (a === 'edit') somedayEditSheet(id);
+          else if (a === 'plan') somedayPlanSheet(id);
+          else if (a === 'done') somedayTick(id, b);
+        };
+      });
+      if (prevTop) s.scrollTop = prevTop;
+    });
+  }
+
+  function somedayTick(id, el) {
+    var it = sdFind(id); if (!it) return;
+    someday = someday.filter(function (x) { return x.Id !== id; });
+    saveSomeday();
+    var g = somedayPay(it), special = gameText(g);
+    el.classList.add('bump'); sparkle(el, 16);
+    if (navigator.vibrate) navigator.vibrate(12);
+    if (g.levelUp || g.badges.length) { confetti(); palHop(); }
+    render();
+    setTimeout(function () { somedaySheet('✅ ' + (special ? special : pick(CHEERS)) + xpTag(g), true); }, 320);
+  }
+
+  function somedayPlanSheet(id) {
+    var it = sdFind(id); if (!it) { somedaySheet(); return; }
+    var tk = key(today()), tmk = key(addDays(today(), 1));
+    var html = '<h2>📅 Do it on…</h2><p class="muted"><b>' + esc(it.Title) + '</b></p>' +
+      '<div class="seg"><button type="button" data-v="' + tk + '">☀️ Today</button>' +
+        '<button type="button" data-v="' + tmk + '">🌅 Tomorrow</button></div>' +
+      '<h3>Or pick a day</h3><input class="field" type="date" id="sdDate" min="' + tk + '" value="' + tmk + '" aria-label="Day">' +
+      '<div class="sheet-actions"><button type="button" class="btn soft" id="sdpBack">‹ Back</button>' +
+        '<button type="button" class="btn primary" id="sdpGo">Add to that day</button></div>';
+    openSheet(html, function (s) {
+      function plan(dk) {
+        if (!validDate(dk)) { $('sdDate').focus(); return; }
+        var t = normalize({ Title: it.Title, Category: it.Category, Priority: it.Priority, Date: dk, Notes: '' });
+        tasks.push(t); someday = someday.filter(function (x) { return x.Id !== it.Id; });
+        saveSomeday(); save();
+        closeSheet();
+        setView(parseKey(dk));
+        say('Planned for ' + friendly(parseKey(dk)) + ' 📅', function () {
+          tasks = tasks.filter(function (x) { return x.Id !== t.Id; });
+          someday.push(it); saveSomeday(); save(); render();
+          say('Back in Someday ↩️');
+        });
+      }
+      s.querySelectorAll('.seg button').forEach(function (b) { b.onclick = function () { plan(b.dataset.v); }; });
+      $('sdpGo').onclick = function () { plan($('sdDate').value); };
+      $('sdpBack').onclick = function () { somedaySheet(); };
+    });
+  }
+
+  function somedayEditSheet(id) {
+    var it = sdFind(id); if (!it) { somedaySheet(); return; }
+    var d = { Category: it.Category, Priority: it.Priority };
+    var html = '<h2>Edit idea</h2>' +
+      '<input class="field" id="sdeTitle" maxlength="200" value="' + esc(it.Title) + '" aria-label="Title">' +
+      '<h3>Category</h3><div class="seg" id="sdeCat">' +
+        CATS.map(function (c) { return '<button type="button" data-v="' + c.key + '" style="--sc:' + c.color + '">' + c.emoji + ' ' + c.name + '</button>'; }).join('') + '</div>' +
+      '<h3>Priority</h3><div class="seg" id="sdePrio">' +
+        PRIOS.map(function (p, i) { return '<button type="button" data-v="' + i + '" style="--sc:' + p.color + '">' + p.emoji + ' ' + p.name + '</button>'; }).join('') + '</div>' +
+      '<h3>Maybe by (optional)</h3><div class="row"><input class="field" type="month" id="sdeMonth" aria-label="Maybe by month">' +
+        '<button type="button" class="btn ghost small" id="sdeNoMonth" style="flex:0 0 auto">No month</button></div>' +
+      '<div class="sheet-actions"><button type="button" class="btn danger" id="sdeDel" aria-label="Delete">🗑️</button>' +
+        '<button type="button" class="btn soft" id="sdeCancel">Cancel</button>' +
+        '<button type="button" class="btn primary" id="sdeSave">Save</button></div>';
+    openSheet(html, function (s) {
+      function sync() {
+        s.querySelectorAll('#sdeCat button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === d.Category); });
+        s.querySelectorAll('#sdePrio button').forEach(function (b) { b.classList.toggle('on', +b.dataset.v === d.Priority); });
+      }
+      $('sdeMonth').value = it.MaybeBy;
+      s.querySelectorAll('#sdeCat button').forEach(function (b) { b.onclick = function () { d.Category = b.dataset.v; sync(); }; });
+      s.querySelectorAll('#sdePrio button').forEach(function (b) { b.onclick = function () { d.Priority = +b.dataset.v; sync(); }; });
+      $('sdeNoMonth').onclick = function () { $('sdeMonth').value = ''; };
+      $('sdeCancel').onclick = function () { somedaySheet(); };
+      var armed = false, armTimer = null;
+      $('sdeDel').onclick = function () {
+        var b = this;
+        if (!armed) {
+          armed = true; b.textContent = '🗑️ Tap again to delete';
+          armTimer = setTimeout(function () { armed = false; b.textContent = '🗑️'; }, 3000);
+          return;
+        }
+        clearTimeout(armTimer);
+        someday = someday.filter(function (x) { return x.Id !== it.Id; });
+        saveSomeday(); somedaySheet('Removed 🗑️');
+      };
+      $('sdeSave').onclick = function () {
+        var title = $('sdeTitle').value.trim();
+        if (!title) { $('sdeTitle').focus(); return; }
+        var n = normSomeday({ Id: it.Id, Title: title, Category: d.Category, Priority: d.Priority, MaybeBy: $('sdeMonth').value, Created: it.Created });
+        Object.assign(it, n); saveSomeday();
+        somedaySheet('Saved ✨');
+      };
+      sync();
+    });
+  }
+
   // ---------- Settings menu: a short list with categories; the less-used settings live in small grouped sheets ----------
   function langName() {
     var cur = lsGet(LANG) || '';
@@ -1294,6 +1502,7 @@
   function mi(a) {
     switch (a) {
       case 'palette': return [a, '🎨', 'Themes', paletteObj().n + ' · ' + (savedTheme() === 'dark' ? 'Dark' : savedTheme() === 'light' ? 'Light' : 'Auto')];
+      case 'someday': return [a, '\uD83C\uDF08', 'Someday', someday.length ? someday.length + (someday.length === 1 ? ' idea' : ' ideas') : 'For one day'];
       case 'today': return [a, '☀️', 'Jump to today', ''];
       case 'move': return [a, '➡️', 'Move unfinished to tomorrow', ''];
       case 'clear': return [a, '🧹', 'Clear done tasks', ''];
@@ -1337,7 +1546,7 @@
   function menuSheet() {
     var html = '<h2>⚙️ Settings</h2><div class="opts">' +
       optSection('Appearance', ['palette']) +
-      optSection('Quick actions', ['today', 'move', 'clear']) +
+      optSection('Quick actions', ['today', 'move', 'clear', 'someday']) +
       optSection('Your progress', ['recap', 'joy']) +
       optSection('Preferences', ['smart', 'reminders', 'backup', 'more']) +
       '</div><p class="muted">Smart add sends only the sentence you typed or said to the Daily Joy server, which turns it into tasks. Turn it off to use the built-in parser only.</p>';
@@ -1347,6 +1556,7 @@
   function runAct(a) {
     // rows that open another sheet swap it in place
     if (a === 'palette') { paletteSheet(); return; }
+    if (a === 'someday') { somedaySheet(); return; }
     if (a === 'reminders') { groupSheet('🔔 Reminders', '', ['alarm', 'push', 'brief', 'wrap', 'testsound']); return; }
     if (a === 'backup') { groupSheet('📦 Backup', 'Your tasks are saved on this device only. Use Export and Import to move them to another phone or to the Daily Joy PC app (its file is <b>%APPDATA%\\DailyTasks\\tasks.json</b>).', ['export', 'import']); return; }
     if (a === 'more') { groupSheet('⚙️ More settings', '', ['name', 'lang', 'tour']); return; }
