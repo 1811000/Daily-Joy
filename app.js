@@ -1004,6 +1004,35 @@
     });
     say('Moved ' + moved + ' to today ☀️', undo);
   }
+  // The banner button: first shows the unfinished tasks from earlier days, then you choose what comes to today.
+  function lateSheet() {
+    var tk = key(today());
+    var late = tasks.filter(function (t) { return !t.Done && t.Date < tk; })
+      .sort(function (a, b) { var ka = a.Date + ' ' + (a.Time || '99:99'), kb = b.Date + ' ' + (b.Time || '99:99'); return ka < kb ? -1 : ka > kb ? 1 : 0; });
+    if (!late.length) { closeSheet(); return; }
+    var html = '<h2>⏰ Unfinished from earlier</h2><p class="muted">Tap a task to bring just that one to today. Tap a day to open it.</p><div id="lateOut">', last = '';
+    late.forEach(function (t) {
+      if (t.Date !== last) { last = t.Date; html += '<button type="button" class="section-h late-day" data-d="' + t.Date + '">' + esc(friendly(parseKey(t.Date))) + ' ›</button>'; }
+      var c = cat(t.Category);
+      html += '<button type="button" class="sr-row" data-id="' + t.Id + '" style="--cc:' + c.color + '"><span class="sr-t">' + c.emoji + ' ' + esc(t.Title) + '</span><span class="sr-s">' + esc((t.Time ? timeDisp(t.Time) + ' · ' : '') + 'Bring to today ☀️') + '</span></button>';
+    });
+    html += '</div><div class="sheet-actions"><button type="button" class="btn primary" id="lateAll">Bring all ' + late.length + ' to today</button><button type="button" class="btn soft" id="lateClose">Close</button></div>';
+    openSheet(html, function (s) {
+      $('lateClose').onclick = closeSheet;
+      $('lateAll').onclick = function () { closeSheet(); bringOverdue(); };
+      s.querySelectorAll('.late-day').forEach(function (b) {
+        b.onclick = function () { closeSheet(); setView(parseKey(b.dataset.d)); };
+      });
+      s.querySelectorAll('.sr-row').forEach(function (b) {
+        b.onclick = function () {
+          var t = find(b.dataset.id); if (!t) return;
+          var title = t.Title;
+          withUndo('Moved “' + truncate(title, 22) + '” to today ☀️', function () { t.Date = tk; });
+          lateSheet();
+        };
+      });
+    });
+  }
 
   function moveUnfinished() {
     var vk = key(view), nk = key(addDays(view, 1));
@@ -2981,7 +3010,7 @@
   $('cats').addEventListener('click', function (e) {
     var b = e.target.closest('.pill'); if (b) { catFilter = b.dataset.c || null; render(); }
   });
-  $('bannerBtn').onclick = bringOverdue;
+  $('bannerBtn').onclick = lateSheet;
   $('themeBtn').onclick = function () { setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); };
   $('menuBtn').onclick = menuSheet; markNewTheme();
   $('backdrop').onclick = closeSheet;
