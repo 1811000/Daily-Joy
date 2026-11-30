@@ -139,9 +139,10 @@
     daily:    { name: 'Daily',    say: 'every day',     sub: 'Every single day', ahead: 30 },
     weekdays: { name: 'Weekdays', say: 'every weekday', sub: 'Monday to Friday', ahead: 30 },
     weekly:   { name: 'Weekly',   say: 'every week',    sub: 'Same day each week', ahead: 60 },
+    biweekly: { name: 'Every 2 weeks', say: 'every two weeks', sub: 'Every other week', ahead: 90 },
     monthly:  { name: 'Monthly',  say: 'every month',   sub: 'Same date each month', ahead: 100 }
   };
-  var REPEAT_KEYS = ['daily', 'weekdays', 'weekly', 'monthly'];
+  var REPEAT_KEYS = ['daily', 'weekdays', 'weekly', 'biweekly', 'monthly'];
   function validDate(s) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s || '')) return false;
     var p = s.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2]);
@@ -196,6 +197,7 @@
     if (rule === 'daily') return addDays(d, 1);
     if (rule === 'weekdays') { do { d = addDays(d, 1); } while (d.getDay() === 0 || d.getDay() === 6); return d; }
     if (rule === 'weekly') return addDays(d, 7);
+    if (rule === 'biweekly') return addDays(d, 14);
     var y = d.getFullYear(), m = d.getMonth() + 1, dim = new Date(y, m + 1, 0).getDate();
     return new Date(y, m, Math.min(anchor.getDate(), dim)); // monthly keeps the original date (31st -> 30th/28th when needed)
   }
@@ -231,7 +233,16 @@
   // "Gym every Monday at 6pm" -> { rest: "Gym at 6pm", rule: "weekly", weekday: 1 }
   var EVERY_RX = /(?:^|\s)every\s+(day|weekdays?|week|month|(?:sun|mon|tues|wednes|thurs|fri|satur)day)(?=\s|$|[.,!?])/i;
   var REPEAT_END_RX = /\s+(daily|weekly|monthly|weekdays)\s*[.!]?$/i;
+  // "every 2 weeks", "every other week", "every other Monday", "biweekly", "fortnightly"
+  var BIWEEK_RX = /(?:^|\s)(?:every\s+(?:other|2|two|second)\s+(?:weeks?|((?:sun|mon|tues|wednes|thurs|fri|satur)day))|bi-?weekly|fortnightly)(?=\s|$|[.,!?])/i;
   function extractRepeat(text) {
+    var b = BIWEEK_RX.exec(text);
+    if (b) {
+      var brest = (text.slice(0, b.index) + ' ' + text.slice(b.index + b[0].length)).replace(/\s+/g, ' ').trim();
+      if (!brest) return null;
+      var bwd = b[1] ? ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].indexOf(b[1].toLowerCase()) : -1;
+      return { rest: brest, rule: 'biweekly', weekday: bwd >= 0 ? bwd : null };
+    }
     var m = EVERY_RX.exec(text), word, rest;
     if (m) { word = m[1].toLowerCase(); rest = (text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim(); }
     else if ((m = REPEAT_END_RX.exec(text))) { word = m[1].toLowerCase(); rest = text.slice(0, m.index).trim(); }
@@ -1217,7 +1228,7 @@
 
   function repeatSheet(current, onPick) {
     var html = '<h2>Repeat</h2><div class="opts"><button type="button" class="opt' + (!current ? ' on' : '') + '" data-v=""><span class="oe">1️⃣</span>Never<span class="os">Just once</span></button>';
-    var emo = { daily: '📆', weekdays: '💼', weekly: '🗓️', monthly: '🌙' };
+    var emo = { daily: '📆', weekdays: '💼', weekly: '🗓️', biweekly: '📅', monthly: '🌙' };
     REPEAT_KEYS.forEach(function (k) {
       html += '<button type="button" class="opt' + (k === current ? ' on' : '') + '" data-v="' + k + '"><span class="oe">' + emo[k] + '</span>' + REPEAT[k].name + '<span class="os">' + REPEAT[k].sub + '</span></button>';
     });
