@@ -2754,9 +2754,14 @@
     addByVoice(text, true);
   });
   (function () {
-    var bar = $('stickyAdd'), card = $('addForm'), shown = false;
+    var bar = $('stickyAdd'), field = $('newTitle'), shown = false;
+    var probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;top:0;height:env(safe-area-inset-top);visibility:hidden;pointer-events:none';
+    document.body.appendChild(probe);
     function check() {
-      var on = card.getBoundingClientRect().bottom < 60;
+      // Show once the real input starts sliding under the status bar (or out of sight).
+      var inset = probe.offsetHeight || 0;
+      var on = field.getBoundingClientRect().top < inset + 8;
       if (on !== shown) { shown = on; bar.classList.toggle('show', on); }
     }
     window.addEventListener('scroll', check, { passive: true });
