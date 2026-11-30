@@ -28,8 +28,8 @@ A free to-do app and reminder that installs on your iPhone Home Screen. No App S
 - **Themes.** Seven colour themes (Candy, Ocean, Forest, Sunset, Lavender, Mono and Christmas), each with light and dark.
 - **Daily rhythm.** Morning briefing, evening wrap-up and a weekly recap.
 - **Friendly start.** A welcome screen asks for your name, then a short tour shows the basics. You can replay it any time from the menu.
-- **Hey Siri, add a task.** Add tasks by voice with a Shortcut (needs the optional server).
-- **Your data, your phone.** Light and dark themes, a voice language option, calendar sharing, and export/import of a `.json` backup.
+- **Search.** Find any task, note, Someday idea or Dreams done from Menu > Search.
+- **Your data, your phone.** Light and dark themes, a voice language option, calendar sharing, and export/import of a `.json` backup (it also carries your level, badges and theme).
 
 ## Install on iPhone
 
@@ -66,6 +66,7 @@ A printable version of these steps is in [docs/Daily-Joy-iPhone-Install-Guide.pd
 | Change time, notes, repeat or category | Tap the task. |
 | Move everything unfinished to tomorrow | Menu > Move unfinished to tomorrow. |
 | Clear finished tasks | Menu > Clear done tasks. |
+| Find a task, note or idea | Menu > Search. Type a few letters. |
 | See your week | Menu > Weekly recap. |
 | Replay the tour | Menu > Welcome tour. |
 | Check the alarm sound | Menu > Test alarm sound. |
@@ -102,7 +103,7 @@ The server code is in [`push-server/`](push-server/). Follow [push-server/README
 - **Privacy:** tasks are stored on your phone only. If you turn on alerts, the server sees just the reminder titles and times for your own phone, and nothing else. Typed tasks always use the built-in parser on your phone. With Smart add on, the sentence you speak with the microphone, plus the titles and times of up to 30 of your open tasks (so it can tell when you are changing one), are sent through the server to an AI model to be understood, and are not stored. You can turn Smart add off in the menu.
 - **iPhone limits:** iOS does not allow buttons inside notifications, widgets, or vibration from web apps. Sounds play only after you have touched the screen.
 - **Updates:** when a new version is published, the app shows "A new version is ready". Tap it to update. Your tasks stay.
-- **Moving to a new phone:** use Menu > Backup > Export, then Import on the new phone. The backup holds your tasks, your Someday ideas and your Dreams done history. It does not include your level, badges or theme, so those start fresh on the new phone.
+- **Moving to a new phone:** use Menu > Backup > Export, then Import on the new phone. The backup holds your tasks, your Someday ideas, your Dreams done history, and your level, badges and theme. Importing it on the new phone restores them, and never lowers your progress.
 
 ## For the developer
 
@@ -116,12 +117,12 @@ sw.js                 service worker (offline, updates, push)
 manifest.webmanifest  install info
 icons/                app icons
 cal.html              calendar share helper
-push-server/          optional Cloudflare Worker for closed-app alerts, Siri inbox and Smart add
+push-server/          optional Cloudflare Worker for closed-app alerts and Smart add
 docs/                 install guide pictures and PDF
 ```
 
 - **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
-- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26as` to `dailyjoy-v26at`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
+- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26at` to `dailyjoy-v26au`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
 - **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
 
 ---
