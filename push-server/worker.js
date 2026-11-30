@@ -4,9 +4,7 @@
 //   POST /sync         the phone sends its subscription and upcoming timed reminders
 //   POST /due          the phone's service worker asks which reminders to show
 //   POST /unsubscribe  the phone turns alerts off
-//   GET  /add?c=CODE&t=TEXT   Siri/Shortcuts leaves a task in your inbox
-//   POST /pull         the app collects the tasks waiting in its inbox
-//   POST /parse        "Smart add": turns one sentence into tasks with Claude (optional)
+//   POST /parse       "Smart add": turns one sentence into tasks with Claude (optional)
 //   every minute (cron) it sends an empty "ping" to the phone when a reminder is due
 //
 // Needs: a KV namespace bound as DJ, a secret VAPID_JWK (made by make-keys.html),
@@ -28,14 +26,11 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/') return new Response('Daily Joy push server is running.', { headers: CORS });
-    // Siri / Shortcuts drops a task into your private inbox with a plain link (GET).
-    if (request.method === 'GET' && url.pathname === '/add') return inboxAdd(url, env);
     if (request.method !== 'POST') return reply({ error: 'Use POST' }, 405);
 
     let body;
     try { body = await request.json(); } catch (e) { return reply({ error: 'Bad JSON' }, 400); }
     if (url.pathname === '/parse') return parseTasks(body, env, request);
-    if (url.pathname === '/pull') return inboxPull(body, env);
     if (url.pathname === '/sync') return sync(body, env);
     if (url.pathname === '/due') return due(body, env);
     if (url.pathname === '/unsubscribe') return unsubscribe(body, env);
@@ -84,28 +79,12 @@ async function due(body, env) {
   return reply({ items: items.map(function (r) { return { title: r.title, time: r.time }; }) });
 }
 
-// Inbox for "Hey Siri, add to Daily Joy". The secret code (made by the app) is the only key; items wait up to 7 days.
+// The phone's private code (made by the app). Smart add uses it to give each phone its daily allowance.
 function goodCode(c) { return /^[a-z0-9]{8,32}$/.test(String(c || '')); }
-async function inboxAdd(url, env) {
-  const code = url.searchParams.get('c'), text = String(url.searchParams.get('t') || '').trim().slice(0, 300);
-  if (!goodCode(code) || !text) return reply({ error: 'Missing code or text' }, 400);
-  const key = 'inbox:' + code;
-  const list = (await env.DJ.get(key, 'json')) || [];
-  list.push(text);
-  await env.DJ.put(key, JSON.stringify(list.slice(-20)), { expirationTtl: 7 * 86400 });
-  return reply({ ok: true, added: text });
-}
-async function inboxPull(body, env) {
-  if (!goodCode(body.code)) return reply({ items: [] });
-  const key = 'inbox:' + body.code;
-  const list = (await env.DJ.get(key, 'json')) || [];
-  if (list.length) await env.DJ.delete(key);
-  return reply({ items: list });
-}
 
 // ---------- Smart add: one sentence in, a list of tasks out ----------
 // The Anthropic key lives only here, as a Worker secret. Each phone gets a daily allowance (kept in KV).
-const SMART_DAILY_LIMIT = 60;
+const SMART_DAILY_LIMIT = 200;
 const TASK_SCHEMA = {
   type: 'object',
   properties: {
@@ -115,13 +94,16 @@ const TASK_SCHEMA = {
         type: 'object',
         properties: {
           title: { type: 'string' },
+          editOf: { type: 'string' },
+          remove: { type: 'boolean' },
+          done: { type: 'boolean' },
           date: { type: 'string' },
           time: { type: 'string' },
           category: { type: 'string', enum: ['general', 'work', 'home', 'health', 'shopping', 'learning', 'fun'] },
           priority: { type: 'string', enum: ['low', 'normal', 'high'] },
           repeat: { type: 'string', enum: ['', 'daily', 'weekdays', 'weekly', 'monthly'] }
         },
-        required: ['title', 'date', 'time', 'category', 'priority', 'repeat'],
+        required: ['title', 'editOf', 'remove', 'done', 'date', 'time', 'category', 'priority', 'repeat'],
         additionalProperties: false
       }
     }
@@ -141,6 +123,10 @@ const SMART_RULES = [
   '"repeat" is "" unless they say every day / daily (daily), weekdays (weekdays), every week / every Monday (weekly), every month (monthly). For a weekly repeat on a named day, set "date" to that day\'s next occurrence.',
   'Never merge unrelated tasks and never split one task in two ("salt and pepper" is one item).',
   'When one activity is said at several times ("calls at 9, 11 and 1"), make one task per time, and put the time in each title, for example "Client call at 9", "Client call at 11", "Client call at 1".',
+  'Changing an open task: the message may list "Open tasks" with an id each. If the sentence changes one of them (for example "pick up mom" was added and the person now says "I will pick up mom at 6"), do not make a new task. Return that task with "editOf" set to the id from the list, and the new values. Leave "date" or "time" empty when the sentence does not change them, and repeat the old title when the title does not change. A plainly new request ("also buy milk") is a new task with "editOf" empty. Only use an id from the list. For every task that is not an edit, "editOf" is empty.',
+  'Deleting a task: when the person cancels, deletes or removes one of the open tasks ("cancel the gym", "delete pick up mom", "forget the dentist"), return that task with "editOf" set to its id, its own title, and "remove" true. Use "remove" true only for that, and only for a task in the list. For every other task "remove" is false.',
+  'Finishing a task: when the person says they already did one of the open tasks ("I washed the car", "I called mom", "done with the report", "finished the gym", "I paid the bill"), return that task with "editOf" set to its id, its own title, and "done" true. Match by meaning: "washed the car" matches the open task "Wash the car". Use "done" true only for a task in the list that the person says is finished. A plain new request ("wash the car tomorrow") is a new task, not done. For every other task "done" is false.',
+  'Priority of an open task: the list shows each task priority. "Raise", "increase" or "make it urgent or important" moves it up (low to normal, normal to high). "Lower", "reduce" or "no rush" moves it down (high to normal, normal to low). Return that task with "editOf", its own title, and the new "priority". When the sentence says nothing about priority, repeat the priority shown in the list.',
   'If the sentence holds no task at all, return an empty list.'
 ].join('\n');
 
@@ -158,32 +144,84 @@ async function parseTasks(body, env, request) {
   await env.DJ.put(rlKey, String(used + 1), { expirationTtl: 2 * 86400 });
 
   const now = String(body.now || '').slice(0, 40), weekday = String(body.weekday || '').slice(0, 12), tz = String(body.tz || '').slice(0, 60);
-  const question = 'Current local date and time: ' + now + ' (' + weekday + '), time zone ' + tz + '.\n\nDates for the next week (use these for weekday names):\n' + upcomingDays(now) + '\n\nSentence:\n' + text;
+  // The phone may also send its open tasks, so a sentence like "I will pick up mom at 6" can edit one instead of adding one.
+  const openTasks = (Array.isArray(body.open) ? body.open : []).filter(function (o) { return o && /^[A-Za-z0-9_-]{1,64}$/.test(String(o.id || '')); }).slice(0, 30);
+  const openIds = {};
+  openTasks.forEach(function (o) { openIds[String(o.id)] = 1; });
+  const openLines = openTasks.map(function (o) {
+    const when = o.date ? ' (' + String(o.date).slice(0, 10) + (o.time ? ' ' + String(o.time).slice(0, 5) : '') + ')' : '';
+    return '- id ' + String(o.id) + ': ' + String(o.title || '').replace(/\s+/g, ' ').slice(0, 120) + when + ' [priority: ' + oldPriority(o) + ']';
+  });
+  const question = 'Current local date and time: ' + now + ' (' + weekday + '), time zone ' + tz + '.\n\nDates for the next week (use these for weekday names):\n' + upcomingDays(now) + (openLines.length ? '\n\nOpen tasks (you may edit one of these):\n' + openLines.join('\n') : '') + '\n\nSentence:\n' + text;
   // Claude when its key is set (best quality); otherwise Cloudflare's own AI, which needs no outside account.
   const data = env.ANTHROPIC_API_KEY ? await askClaude(env, question) : await askWorkersAI(env, question);
-  if (!data || data.error) return reply({ error: (data && data.error) || 'bad_output' }, (data && data.status) || 502);
+  if (!data || data.error) {
+    // The AI failed, so this try does not count against the phone's daily allowance.
+    try { await env.DJ.put(rlKey, String(used), { expirationTtl: 2 * 86400 }); } catch (e) {}
+    return reply({ error: (data && data.error) || 'bad_output' }, (data && data.status) || 502);
+  }
 
   const out = (Array.isArray(data.tasks) ? data.tasks : []).slice(0, 12).map(function (t) {
     return {
       title: String(t.title || '').trim().slice(0, 200),
+      editOf: openIds[String(t.editOf || '')] ? String(t.editOf) : '',
+      remove: t.remove === true && t.done !== true,
+      done: t.done === true,
       date: /^\d{4}-\d{2}-\d{2}$/.test(t.date) ? t.date : '',
       time: /^([01]\d|2[0-3]):[0-5]\d$/.test(t.time) ? t.time : '',
       category: ['general', 'work', 'home', 'health', 'shopping', 'learning', 'fun'].indexOf(t.category) >= 0 ? t.category : 'general',
       priority: ['low', 'normal', 'high'].indexOf(t.priority) >= 0 ? t.priority : 'normal',
       repeat: ['daily', 'weekdays', 'weekly', 'monthly'].indexOf(t.repeat) >= 0 ? t.repeat : ''
     };
-  }).filter(function (t) { return t.title; });
-  out.forEach(function (t) { t.title = t.title.charAt(0).toUpperCase() + t.title.slice(1); });
+  }).filter(function (t) { return t.title && !((t.remove || t.done) && !t.editOf); });   // a delete or "done" with no matching open task is dropped, never added
+  out.forEach(function (t) { t.title = stripTime(t.title, !!t.time); t.title = t.title.charAt(0).toUpperCase() + t.title.slice(1); });
   fixNames(out, text);
   fixClockTimes(out, text, now);
+  // Edits: keep the task's own title when the AI only added the time to it ("Pick up mom at 6").
+  // An "edit" that changes nothing is shown as a new task instead, so a real request is never silently lost;
+  // the person can tap the x on it in the confirm sheet.
+  const openById = {};
+  openTasks.forEach(function (o) { openById[String(o.id)] = o; });
+  out.forEach(function (t) {
+    const o = t.editOf ? openById[t.editOf] : null;
+    if (!o) return;
+    const oldTitle = String(o.title || '').trim();
+    if (t.remove || t.done) {   // cancel / delete / finished: only the id matters, the rest is the task's own
+      t.title = oldTitle || t.title; t.date = ''; t.time = ''; t.category = 'general'; t.priority = oldPriority(o); t.repeat = '';
+      return;
+    }
+    if (oldTitle && t.title.toLowerCase().indexOf(oldTitle.toLowerCase()) === 0) t.title = oldTitle;
+    t.priority = newPriority(oldPriority(o), text);   // decided here in code, not by the AI
+    const sameTitle = t.title.toLowerCase() === oldTitle.toLowerCase();
+    const sameDate = !t.date || t.date === o.date;
+    const sameTime = !t.time || t.time === o.time;
+    if (sameTitle && sameDate && sameTime && t.priority === oldPriority(o) && t.category === 'general') t.editOf = '';
+    else t.title = stripTime(t.title, !!(t.time || o.time));
+  });
   return reply({ tasks: out });
+}
+
+// Priority of an open task: the phone sends it as 'low' | 'normal' | 'high'.
+function oldPriority(o) { return ['low', 'normal', 'high'].indexOf(o && o.priority) >= 0 ? o.priority : 'normal'; }
+// What the sentence does to the priority of a task that is being edited. Nothing said means no change.
+function newPriority(old, text) {
+  const lvl = ['low', 'normal', 'high'];
+  const i = lvl.indexOf(old);
+  const named = /\bpriority\b[^.!?]*?\b(?:to|as)\s+(low|normal|high|urgent|important)\b/i.exec(text);
+  if (named) return /^(low)$/i.test(named[1]) ? 'low' : /^(normal)$/i.test(named[1]) ? 'normal' : 'high';
+  if (/\b(?:high|top)\s+priority\b|\b(?:make|mark|set)\s+(?:it|this|that)?\s*(?:as\s+)?(?:urgent|important|high)\b/i.test(text)) return 'high';
+  if (/\blow\s+priority\b|\b(?:make|mark|set)\s+(?:it|this|that)?\s*(?:as\s+)?low\b/i.test(text)) return 'low';
+  if (/\b(?:normal|regular|default)\s+priority\b/i.test(text)) return 'normal';
+  if (/\b(?:raise|increase|upgrade|bump(?:\s+up)?|boost|higher|more\s+important|more\s+urgent|prioriti[sz]e)\b/i.test(text)) return lvl[Math.min(2, i + 1)];
+  if (/\b(?:lower|reduce|decrease|downgrade|less\s+important|less\s+urgent|deprioriti[sz]e|no\s+rush|not\s+urgent)\b/i.test(text)) return lvl[Math.max(0, i - 1)];
+  return old;
 }
 
 // The AI sometimes lowercases a name ("Meet omar"). A word the person wrote with a capital letter in the middle
 // of the sentence (a name, a weekday) keeps that capital in the titles. The first word of a sentence is skipped.
 function fixNames(tasks, text) {
   const caps = {};
-  const re = /[A-Za-zÀ-ɏ]+/g;
+  const re = /[A-Za-z\u00C0-\u024F]+/g;
   let m;
   while ((m = re.exec(text))) {
     const w = m[0];
@@ -210,7 +248,7 @@ function fixClockTimes(tasks, text, now) {
     let h = +t.time.slice(0, 2);
     const mi = +t.time.slice(3);
     // The AI may have already turned "6:30" into 18:30. If the sentence only says 6 (not 18), go back to the 12-hour reading.
-    if (h >= 13 && h <= 18 && new RegExp('(^|[^\\d])' + (h - 12) + '(?!\\d)').test(text) && !new RegExp('(^|[^\\d])' + h + '(?!\\d)').test(text)) h -= 12;
+    if (h >= 13 && h <= 23 && new RegExp('(^|[^\\d])' + (h - 12) + '(?!\\d)').test(text) && !new RegExp('(^|[^\\d])' + h + '(?!\\d)').test(text)) h -= 12;
     // Social plans (cinema, dinner, party...) at a bare hour are evening plans: "cinema at 7" is 19:00.
     if (/\b(cinema|movie|dinner|party|concert|drinks|date|wedding|game)\b/i.test(t.title) && h >= 1 && h <= 11) {
       t.time = ('0' + (h + 12)).slice(-2) + ':' + ('0' + mi).slice(-2);
@@ -226,6 +264,17 @@ function fixClockTimes(tasks, text, now) {
     } else if (h <= 6 && !t.repeat) hour = h + 12;   // a repeating routine at 6:30 ("weekdays at 6:30") is a morning one
     t.time = ('0' + hour).slice(-2) + ':' + ('0' + mi).slice(-2);
   });
+}
+// The time belongs in the time field, not the name: "Check Claude at 4pm" with a time becomes "Check Claude".
+// Only runs when the task has a time, and never leaves the title empty.
+function stripTime(title, hasTime) {
+  if (!hasTime) return title;
+  const cleaned = title
+    .replace(/\s+(?:at|by|@)\s+\d{1,2}(?::[0-5]\d)?\s*(?:a\.?m\.?|p\.?m\.?)?(?![\w:])/gi, '')
+    .replace(/\s+(?:at|by)\s+(?:noon|midnight|morning|afternoon|evening|tonight)\b/gi, '')
+    .replace(/\s+(?:tonight|this (?:morning|afternoon|evening))\s*$/i, '')
+    .replace(/\s+/g, ' ').trim();
+  return cleaned || title;
 }
 function addDays(ymd, n) {
   const p = ymd.split('-');

@@ -53,8 +53,14 @@ You need: a free Cloudflare account, and the iPhone app installed on the Home Sc
 - The server only sees the reminder titles and times you have, and only for your own phone.
 - If something fails, the Worker's **Logs** tab in Cloudflare shows the errors.
 
-## Update for v26 (Siri inbox)
-The worker gained two small endpoints (/add and /pull) for 'Hey Siri, add to Daily Joy'. Paste the new worker.js into Cloudflare (Edit code) and Deploy. Nothing else changes; your keys and KV stay.
+## Update for v26au (Siri inbox removed)
+The Siri inbox (the /add and /pull endpoints) is gone from both the app and the worker. This update is optional and nothing breaks if you skip it. To tidy up, paste the new worker.js into Cloudflare (Edit code) and Deploy. Nothing else changes; your keys and KV stay.
+
+## Update for v26u (mark done by sentence)
+The worker can now mark an open task done when you say you did it (*"I washed the car"*). Paste the new `worker.js` into Cloudflare (**Edit code**) and **Deploy**.
+
+## Update for v26s (cancel and priority by sentence)
+The worker can now also delete a task (*"cancel the gym"*) and raise or lower its priority (*"raise the priority of check Claude"*). Paste the new `worker.js` into Cloudflare (**Edit code**) and **Deploy**. Nothing else changes.
 
 ## Update for v26p (Smart add with AI)
 The worker gained `/parse`, which turns one sentence ("Tomorrow gym at 6pm, call mom after that and buy milk Friday morning") into separate tasks. The app shows them for you to confirm before saving.
@@ -77,6 +83,6 @@ If both are set, Claude is used. If neither is set, `/parse` answers "not set up
 
 Notes:
 - Keys and bindings live only in Cloudflare. They are never in the app or on GitHub.
-- Each phone may use Smart add up to 60 times a day (change `SMART_DAILY_LIMIT` in `worker.js`).
-- Only the sentence itself, the phone's date, weekday and time zone are sent. Nothing is stored except a daily counter.
+- Each phone may use Smart add up to 200 times a day (change `SMART_DAILY_LIMIT` in `worker.js`).
+- Only the sentence itself, the phone's date, weekday and time zone, and the id, title, day and time of up to 30 open tasks (used to edit a task by sentence) are sent. Nothing is stored except a daily counter.
 - Smart add can also be turned off in the app menu.
