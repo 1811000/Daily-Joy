@@ -2019,7 +2019,7 @@
       optSection('Appearance', ['palette']) +
       optSection('Quick actions', ['upcoming', 'search', 'today', 'move', 'trash', 'someday']) +
       optSection('Your progress', ['recap', 'joy']) +
-      optSection('Preferences', ['smart', 'reminders', 'backup', 'more']) +
+      optSection('Preferences', ['smart', 'reminders', 'backup', 'update', 'more']) +
       '</div><p class="muted">Smart add sends only the sentence you typed or said to the Daily Joy server, which turns it into tasks. Turn it off to use the built-in parser only.</p>';
     openSheet(html, bindOpts);
   }
@@ -2033,7 +2033,7 @@
     if (a === 'upcoming') { upcomingSheet(); return; }
     if (a === 'reminders') { groupSheet('🔔 Reminders', '', ['alarm', 'push', 'brief', 'wrap', 'testsound']); return; }
     if (a === 'backup') { groupSheet('📦 Backup', 'Your tasks are saved on this device only. Use Export and Import to move them to another phone or to the Daily Joy PC app (its file is <b>%APPDATA%\\DailyTasks\\tasks.json</b>).', ['export', 'import']); return; }
-    if (a === 'more') { groupSheet('⚙️ More settings', '', ['name', 'lang', 'tour', 'update']); return; }
+    if (a === 'more') { groupSheet('⚙️ More settings', '', ['name', 'lang', 'tour']); return; }
     if (a === 'update') {
       closeSheet();
       if (!swReg || navigator.onLine === false) { say(navigator.onLine === false ? 'No internet connection 📶' : 'Updates are checked when the app is installed from the web'); return; }
