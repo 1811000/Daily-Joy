@@ -499,6 +499,12 @@ textarea.field { resize: vertical; min-height: 84px; }
 .sheet-actions .btn { flex: 1; }
 .sheet-actions .btn.danger { flex: 0 0 auto; }
 .muted { color: var(--sub); font-size: 13.5px; }
+/* Search sheet */
+#srOut .section-h { margin-top: 14px; }
+.sr-row { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; margin-top: 8px; padding: 10px 12px 10px 16px; border-radius: 14px; background: var(--soft); text-align: left; overflow: hidden; color: var(--text); }
+.sr-row::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--cc); }
+.sr-t { font-size: 15.5px; font-weight: 700; max-width: 100%; overflow-wrap: anywhere; }
+.sr-s { font-size: 12.5px; color: var(--sub); font-weight: 600; }
 /* Someday sheet */
 .sd-item { position: relative; display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 10px 10px 10px 16px; border-radius: 14px; background: var(--soft); overflow: hidden; }
 .sd-item::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--cc); }

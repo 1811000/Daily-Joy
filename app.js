@@ -701,7 +701,7 @@
     fetch(PUSH_SERVER + '/parse', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl ? ctrl.signal : undefined,
       body: JSON.stringify({
-        text: text, code: inboxCode(), open: openForSmart(), now: key(n) + ' ' + pad(n.getHours()) + ':' + pad(n.getMinutes()), weekday: WDL[n.getDay()],
+        text: text, code: phoneCode(), open: openForSmart(), now: key(n) + ' ' + pad(n.getHours()) + ':' + pad(n.getMinutes()), weekday: WDL[n.getDay()],
         tz: (function () { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } })()
       })
     }).then(function (r) {
@@ -970,8 +970,36 @@
   else if (sysDark.addListener) sysDark.addListener(followSystem);
 
   // ---------- Export / Import ----------
+  // Your level, badges, theme and companion travel in the backup as one extra, task-shaped record (so the file stays a plain list).
+  function profileExport() {
+    return { Id: 'dj-profile', Title: 'Daily Joy profile (level, badges, theme)', Notes: '', Date: key(today()), Time: '', Priority: 1, Done: true,
+      Created: nowTicks(), Category: 'general',
+      Profile: { v: 1, game: game, palette: palSaved(), theme: savedTheme() || '', pal: palChoice() } };
+  }
+  // Restores a profile from a backup. Progress is merged (never lowered); theme and companion are taken from the backup.
+  // Returns a function that puts everything back as it was.
+  function applyProfile(p) {
+    var before = { game: JSON.stringify(game), palette: lsGet(PALKEY_THEME), theme: lsGet(THEME), pal: lsGet(PALKEY) };
+    if (p.game && typeof p.game === 'object') {
+      var g = normGame(p.game);
+      ['xp', 'total', 'high', 'perfect'].forEach(function (f) { game[f] = Math.max(game[f], g[f]); });
+      Object.keys(g.paid).forEach(function (k) { game.paid[k] = 1; });
+      Object.keys(g.badges).forEach(function (k) { if (!game.badges[k]) game.badges[k] = g.badges[k]; });
+      saveGame();
+    }
+    if (PALETTES.some(function (x) { return x.id === p.palette; })) { lsSet(PALKEY_THEME, p.palette === 'candy' ? '' : p.palette); applyPalette(p.palette); }
+    if (PALS.indexOf(p.pal) >= 0) lsSet(PALKEY, p.pal);
+    if (p.theme === 'light' || p.theme === 'dark') setTheme(p.theme);
+    else { lsSet(THEME, ''); applyTheme(sysDark.matches ? 'dark' : 'light'); }
+    render();
+    return function () {
+      game = normGame(JSON.parse(before.game)); saveGame();
+      lsSet(PALKEY_THEME, before.palette); lsSet(THEME, before.theme); lsSet(PALKEY, before.pal);
+      applyPalette(palSaved()); applyTheme(savedTheme() || (sysDark.matches ? 'dark' : 'light'));
+    };
+  }
   function exportTasks() {
-    var json = JSON.stringify(tasks.concat(someday.map(sdExport), somedayDone.map(dnExport)), null, 2);
+    var json = JSON.stringify(tasks.concat(someday.map(sdExport), somedayDone.map(dnExport), [profileExport()]), null, 2);
     var name = 'daily-joy-tasks-' + key(today()) + '.json';
     var file;
     try { file = new File([json], name, { type: 'application/json' }); } catch (e) { file = null; }
@@ -994,10 +1022,11 @@
         data = JSON.parse(text);
         if (!Array.isArray(data)) throw new Error('not a list');
       } catch (e) { say('That file doesn’t look like a task list 🤔'); return; }
-      var added = 0, updated = 0, skipped = 0, sdAdded = 0, sdDoneAdded = false;
+      var added = 0, updated = 0, skipped = 0, sdAdded = 0, sdDoneAdded = false, profile = null;
       var undo = withUndo('', function () {
         data.forEach(function (raw) {
           if (!raw || typeof raw !== 'object') return;
+          if (raw.Profile && typeof raw.Profile === 'object') { profile = raw.Profile; return; }
           if (raw.Someday === true && raw.Done === true) {
             var dn = normDone({ Id: raw.Id, Title: raw.Title, Category: raw.Category, Done: raw.Date });
             if (!somedayDone.some(function (x) { return x.Id === dn.Id; })) { somedayDone.push(dn); sdDoneAdded = true; }
@@ -1023,7 +1052,9 @@
       });
       if (sdAdded) saveSomeday();
       if (sdDoneAdded) saveSdDone();
-      say('Imported: ' + added + ' new, ' + updated + ' updated' + (sdAdded ? ', ' + sdAdded + ' someday' : '') + (skipped ? ', ' + skipped + ' already there' : '') + ' 📥', undo);
+      var undoAll = undo;
+      if (profile) { var undoProfile = applyProfile(profile); undoAll = function () { undo(); undoProfile(); }; }
+      say('Imported: ' + added + ' new, ' + updated + ' updated' + (sdAdded ? ', ' + sdAdded + ' someday' : '') + (skipped ? ', ' + skipped + ' already there' : '') + (profile ? ' · level & theme' : '') + ' 📥', undoAll);
     };
     r.readAsText(file);
   }
@@ -1717,6 +1748,7 @@
     switch (a) {
       case 'palette': return [a, '🎨', 'Themes', paletteObj().n + ' · ' + (savedTheme() === 'dark' ? 'Dark' : savedTheme() === 'light' ? 'Light' : 'Auto')];
       case 'someday': return [a, '', 'Someday', someday.length ? someday.length + (someday.length === 1 ? ' idea' : ' ideas') : 'For one day'];
+      case 'search': return [a, '🔍', 'Search', 'Tasks, notes, ideas'];
       case 'today': return [a, '☀️', 'Jump to today', ''];
       case 'move': return [a, '➡️', 'Move unfinished to tomorrow', ''];
       case 'clear': return [a, '🧹', 'Clear done tasks', ''];
@@ -1757,10 +1789,62 @@
     openSheet(html, function (s) { bindOpts(s); $('subBack').onclick = menuSheet; });
   }
 
+  // ---------- Search: tasks (every day), Someday ideas and Dreams done ----------
+  function searchSheet() {
+    var html = '<h2>🔍 Search</h2>' +
+      '<input class="field" id="srQ" type="search" maxlength="100" placeholder="Search tasks, notes and ideas" aria-label="Search" autocomplete="off" autocapitalize="off">' +
+      '<div id="srOut"></div>' +
+      '<div class="sheet-actions"><button type="button" class="btn soft" id="srBack">‹ Settings</button></div>';
+    openSheet(html, function (s) {
+      var q = $('srQ'), out = $('srOut'), hits = [];
+      function has(it, w) { return ((it.Title || '') + ' ' + (it.Notes || '')).toLowerCase().indexOf(w) >= 0; }
+      function row(h, i) {
+        return '<button type="button" class="sr-row" data-i="' + i + '" style="--cc:' + h.color + '"><span class="sr-t">' + h.emoji + ' ' + esc(h.title) + '</span><span class="sr-s">' + esc(h.sub) + '</span></button>';
+      }
+      function run() {
+        var w = q.value.trim().toLowerCase();
+        hits = [];
+        if (!w) { out.innerHTML = '<p class="muted sd-empty">Type to search every day, your Someday ideas and Dreams done.</p>'; return; }
+        var open = tasks.filter(function (t) { return !t.Done && has(t, w); }).sort(function (a, b) { return a.Date < b.Date ? -1 : a.Date > b.Date ? 1 : 0; });
+        var done = tasks.filter(function (t) { return t.Done && has(t, w); }).sort(function (a, b) { return a.Date < b.Date ? 1 : a.Date > b.Date ? -1 : 0; });
+        var parts = [];
+        function addGroup(title, list, build) {
+          if (!list.length) return;
+          var shown = list.slice(0, 25), html2 = '<div class="section-h">' + title + ' · ' + list.length + '</div>';
+          shown.forEach(function (it) { var h = build(it); hits.push(h); html2 += row(h, hits.length - 1); });
+          if (list.length > shown.length) html2 += '<p class="muted">…and ' + (list.length - shown.length) + ' more. Type more letters to narrow it down.</p>';
+          parts.push(html2);
+        }
+        function taskHit(t) {
+          var c = cat(t.Category);
+          return { emoji: t.Done ? '✅' : c.emoji, color: c.color, title: t.Title, sub: friendly(parseKey(t.Date)) + (t.Time ? ' · ' + timeDisp(t.Time) : ''), open: function () { editSheet(t.Id); } };
+        }
+        addGroup('Tasks', open, taskHit);
+        addGroup('Done tasks', done, taskHit);
+        addGroup('Someday', someday.filter(function (it) { return has(it, w); }), function (it) {
+          var c = cat(it.Category);
+          return { emoji: c.emoji, color: c.color, title: it.Title, sub: it.MaybeBy ? 'Maybe by ' + monthLabel(it.MaybeBy) : 'Someday', open: function () { somedayEditSheet(it.Id); } };
+        });
+        addGroup('Dreams done', somedayDone.filter(function (it) { return has(it, w); }), function (it) {
+          var c = cat(it.Category);
+          return { emoji: '🏆', color: c.color, title: it.Title, sub: 'Done ' + friendly(parseKey(it.Done)), open: null };
+        });
+        out.innerHTML = parts.length ? parts.join('') : '<p class="muted sd-empty">Nothing found for “' + esc(q.value.trim()) + '”.</p>';
+        out.querySelectorAll('.sr-row').forEach(function (b) {
+          b.onclick = function () { var h = hits[+b.dataset.i]; if (h && h.open) h.open(); };
+        });
+      }
+      q.oninput = run;
+      $('srBack').onclick = menuSheet;
+      run();
+      setTimeout(function () { try { q.focus(); } catch (e) {} }, 350);
+    });
+  }
+
   function menuSheet() {
     var html = '<h2>⚙️ Settings</h2><div class="opts">' +
       optSection('Appearance', ['palette']) +
-      optSection('Quick actions', ['today', 'move', 'clear', 'someday']) +
+      optSection('Quick actions', ['search', 'today', 'move', 'clear', 'someday']) +
       optSection('Your progress', ['recap', 'joy']) +
       optSection('Preferences', ['smart', 'reminders', 'backup', 'more']) +
       '</div><p class="muted">Smart add sends only the sentence you typed or said to the Daily Joy server, which turns it into tasks. Turn it off to use the built-in parser only.</p>';
@@ -1771,6 +1855,7 @@
     // rows that open another sheet swap it in place
     if (a === 'palette') { paletteSheet(); return; }
     if (a === 'someday') { somedaySheet(); return; }
+    if (a === 'search') { searchSheet(); return; }
     if (a === 'reminders') { groupSheet('🔔 Reminders', '', ['alarm', 'push', 'brief', 'wrap', 'testsound']); return; }
     if (a === 'backup') { groupSheet('📦 Backup', 'Your tasks are saved on this device only. Use Export and Import to move them to another phone or to the Daily Joy PC app (its file is <b>%APPDATA%\\DailyTasks\\tasks.json</b>).', ['export', 'import']); return; }
     if (a === 'more') { groupSheet('⚙️ More settings', '', ['name', 'lang', 'tour']); return; }
@@ -2236,8 +2321,8 @@
     if (next) showAlarm(next);
   }
 
-  // ---------- Streaks, briefing, wrap-up, weekly recap, Siri inbox ----------
-  var BRIEF = 'dailyjoy.brief', WRAP = 'dailyjoy.wrap', WRAPSHOWN = 'dailyjoy.wrapShown', RECAPSHOWN = 'dailyjoy.recapShown', INBOX = 'dailyjoy.inbox';
+  // ---------- Streaks, briefing, wrap-up, weekly recap ----------
+  var BRIEF = 'dailyjoy.brief', WRAP = 'dailyjoy.wrap', WRAPSHOWN = 'dailyjoy.wrapShown', RECAPSHOWN = 'dailyjoy.recapShown', PHONE = 'dailyjoy.inbox';
   function lsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function lsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} }
   function atTime(d, hhmm) { var p = hhmm.split(':'); return new Date(d.getFullYear(), d.getMonth(), d.getDate(), +p[0], +p[1]).getTime(); }
@@ -2298,13 +2383,20 @@
     });
     return got;
   }
+  function normGame(g) {
+    if (!g || typeof g !== 'object' || Array.isArray(g)) g = {};
+    var o = { xp: Math.max(0, +g.xp || 0), total: Math.max(0, +g.total || 0), high: Math.max(0, +g.high || 0), perfect: Math.max(0, +g.perfect || 0), paid: {}, badges: {} };
+    if (g.paid && typeof g.paid === 'object' && !Array.isArray(g.paid)) Object.keys(g.paid).slice(0, 2000).forEach(function (k) { o.paid[String(k).slice(0, 100)] = 1; });
+    if (g.badges && typeof g.badges === 'object' && !Array.isArray(g.badges)) {
+      BADGES.forEach(function (b) { if (g.badges[b.id]) o.badges[b.id] = String(g.badges[b.id]).slice(0, 10); });
+    }
+    return o;
+  }
   function loadGame() {
     var g = {}, fresh = false;
     try { g = JSON.parse(localStorage.getItem(GAME) || ''); } catch (e) { g = null; }
     if (!g || typeof g !== 'object' || Array.isArray(g)) { g = {}; fresh = true; }
-    g.xp = Math.max(0, +g.xp || 0); g.total = Math.max(0, +g.total || 0); g.high = Math.max(0, +g.high || 0); g.perfect = Math.max(0, +g.perfect || 0);
-    g.paid = (g.paid && typeof g.paid === 'object' && !Array.isArray(g.paid)) ? g.paid : {};
-    g.badges = (g.badges && typeof g.badges === 'object' && !Array.isArray(g.badges)) ? g.badges : {};
+    g = normGame(g);
     game = g;
     if (fresh) {
       // First time: give credit for everything already finished, quietly.
@@ -2388,7 +2480,7 @@
         var on = !!game.badges[x.id];
         return '<div class="bdg' + (on ? '' : ' lock') + '"><span class="be">' + x.e + '</span><span><b>' + esc(x.n) + '</b><small>' + esc(x.d) + '</small></span></div>';
       }).join('') + '</div>' +
-      '<h3>How it works</h3><p class="muted">Every finished task earns XP: 5 for low, 10 for normal and 15 for high priority. A perfect day (everything done) adds a 25 XP bonus. Your level and badges stay on this phone.</p>' +
+      '<h3>How it works</h3><p class="muted">Every finished task earns XP: 5 for low, 10 for normal and 15 for high priority. A perfect day (everything done) adds a 25 XP bonus. Your level, badges and theme travel with your Backup export.</p>' +
       '<div class="sheet-actions"><button type="button" class="btn primary" id="joyOk">Done</button></div>';
     openSheet(html, function (s) {
       function mark() { s.querySelectorAll('#joyPick button').forEach(function (x) { x.classList.toggle('on', x.dataset.v === palChoice()); }); }
@@ -2587,53 +2679,17 @@
     if (mon && weekStats(mon).total) { lsSet(RECAPSHOWN, key(mon)); recapSheet(mon); }
   }
 
-  // "Hey Siri, add to Daily Joy": a Shortcut sends the text to the push server, and the app picks it up here.
-  function inboxCode() {
-    var c = lsGet(INBOX);
+  // A random code that identifies this phone to the server. Smart add uses it for the daily allowance.
+  // (Same storage key as before, so existing phones keep their code and their allowance.)
+  function phoneCode() {
+    var c = lsGet(PHONE);
     if (!c) {
       var a = new Uint8Array(12), s = '';
       (window.crypto || window.msCrypto).getRandomValues(a);
       for (var i = 0; i < a.length; i++) s += 'abcdefghjkmnpqrstuvwxyz23456789'.charAt(a[i] % 31);
-      c = s; lsSet(INBOX, c);
+      c = s; lsSet(PHONE, c);
     }
     return c;
-  }
-  var pulling = false;
-  function pullInbox() {
-    var c = lsGet(INBOX);
-    if (!c || !PUSH_SERVER || pulling) return;
-    pulling = true;
-    fetch(PUSH_SERVER + '/pull', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: c }) })
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
-        pulling = false;
-        var items = (d && d.items) || [];
-        items.forEach(function (x) { addByVoice(String(x), true); });
-        if (items.length > 1) say('Added ' + items.length + ' tasks from Siri 🗣️');
-      })
-      .catch(function () { pulling = false; });
-  }
-  function siriSheet() {
-    var code = inboxCode(), link = PUSH_SERVER + '/add?c=' + code + '&t=';
-    var html = '<h2>🗣️ Hey Siri, add a task</h2>' +
-      '<p class="muted">Set this up once, then just say <b>“Hey Siri, Add to Daily Joy”</b> and speak your task, like “call mom at 5”.</p>' +
-      '<ol class="steps">' +
-      '<li>Open the <b>Shortcuts</b> app, tap <b>+</b>, and name it <b>Add to Daily Joy</b>.</li>' +
-      '<li>Add the action <b>Ask for Input</b> (type Text, question “What should I add?”).</li>' +
-      '<li>Add <b>URL Encode</b> and set it to <i>Provided Input</i>.</li>' +
-      '<li>Add <b>Get Contents of URL</b>. Paste the link below, then tap at its end and insert the <i>URL Encoded Text</i> variable.</li>' +
-      '<li>Done! Say “Hey Siri, Add to Daily Joy”. The task appears next time you open the app.</li></ol>' +
-      '<button type="button" class="btn soft cal-btn" id="siriCopy">📋 Copy the link</button>' +
-      '<p class="muted" style="word-break:break-all"><code>' + esc(link) + '</code></p>' +
-      '<div class="sheet-actions"><button type="button" class="btn primary" id="siriOk">Done</button></div>';
-    openSheet(html, function () {
-      $('siriOk').onclick = closeSheet;
-      $('siriCopy').onclick = function () {
-        var done = function () { say('Link copied 📋'); };
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(done, function () { say('Press and hold the link to copy it'); });
-        else say('Press and hold the link to copy it');
-      };
-    });
   }
 
   // ---------- Effects (sparkle & confetti) ----------
@@ -2841,7 +2897,6 @@
     render();
     checkAlarms();
     if (pushOn && Date.now() - pushLast > 10 * 60000) syncPush();   // refresh the server's list now and then
-    pullInbox();
     autoPrompts();
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });
@@ -2909,6 +2964,5 @@
   fillRepeats();
   render();
   checkAlarms();
-  pullInbox();
   setTimeout(autoPrompts, 2600);   // after the splash has gone
 })();
