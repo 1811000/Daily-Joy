@@ -884,12 +884,82 @@
 
   function find(id) { for (var i = 0; i < tasks.length; i++) if (tasks[i].Id === id) return tasks[i]; return null; }
 
+  // ---------- Recently removed: deleted tasks are kept for 30 days so they can be brought back ----------
+  var TRASH = 'dailyjoy.trash', TRASH_DAYS = 30, TRASH_MAX = 200;
+  function loadTrash() {
+    try { var a = JSON.parse(localStorage.getItem(TRASH) || '[]'); return Array.isArray(a) ? a.filter(function (r) { return r && r.t && r.t.Id; }) : []; }
+    catch (e) { return []; }
+  }
+  function saveTrash(a) { lsSet(TRASH, a.length ? JSON.stringify(a) : ''); }
+  // Saves the tasks that disappeared since `before`; returns their ids.
+  function trashAdd(before) {
+    var have = {}, ids = [];
+    tasks.forEach(function (t) { have[t.Id] = 1; });
+    var gone = before.filter(function (t) { return !have[t.Id]; });
+    if (!gone.length) return ids;
+    var now = Date.now(), tr = loadTrash().filter(function (r) { return now - r.at < TRASH_DAYS * 864e5; });
+    gone.forEach(function (t) { ids.push(t.Id); tr.unshift({ t: t, at: now }); });
+    saveTrash(tr.slice(0, TRASH_MAX));
+    return ids;
+  }
+  function trashDrop(ids) {
+    if (!ids || !ids.length) return;
+    saveTrash(loadTrash().filter(function (r) { return ids.indexOf(r.t.Id) < 0; }));
+  }
+  function trashCount() {
+    var now = Date.now();
+    return loadTrash().filter(function (r) { return now - r.at < TRASH_DAYS * 864e5; }).length;
+  }
+  function trashRestore(rec) {
+    if (find(rec.t.Id)) return null;
+    var c = {}; for (var k in rec.t) c[k] = rec.t[k];
+    c.Series = ''; c.Repeat = '';   // a restored repeating task comes back as a single task
+    var t = normalize(c);
+    tasks.push(t);
+    return t;
+  }
+  function trashSheet() {
+    var now = Date.now();
+    var list = loadTrash().filter(function (r) { return now - r.at < TRASH_DAYS * 864e5; });
+    var html = '<h2>♻️ Recently removed</h2>';
+    if (!list.length) html += '<p class="muted sd-empty">Nothing here yet. Tasks you delete or clear are kept here for ' + TRASH_DAYS + ' days.</p>';
+    else {
+      html += '<p class="muted">Tap a task to bring it back. They are kept for ' + TRASH_DAYS + ' days.</p><div id="trOut">';
+      list.slice(0, 60).forEach(function (r, i) {
+        var c = cat(r.t.Category), n = Math.floor((now - r.at) / 864e5);
+        html += '<button type="button" class="sr-row" data-i="' + i + '" style="--cc:' + c.color + '"><span class="sr-t">' + (r.t.Done ? '✅' : c.emoji) + ' ' + esc(r.t.Title) + '</span><span class="sr-s">' + esc(friendly(parseKey(r.t.Date)) + (r.t.Time ? ' · ' + timeDisp(r.t.Time) : '') + ' · removed ' + (n < 1 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago')) + '</span></button>';
+      });
+      html += '</div>' + (list.length > 60 ? '<p class="muted">…and ' + (list.length - 60) + ' more.</p>' : '');
+    }
+    html += '<div class="sheet-actions">' + (list.length ? '<button type="button" class="btn primary" id="trAll">Restore all</button>' : '') + '<button type="button" class="btn soft" id="trBack">‹ Settings</button></div>';
+    openSheet(html, function (s) {
+      $('trBack').onclick = menuSheet;
+      s.querySelectorAll('.sr-row').forEach(function (b) {
+        b.onclick = function () {
+          var rec = list[+b.dataset.i], t = rec && trashRestore(rec);
+          if (rec) saveTrash(loadTrash().filter(function (r) { return !(r.t.Id === rec.t.Id && r.at === rec.at); }));
+          if (t) { save(); render(); say('Restored “' + truncate(t.Title, 22) + '” to ' + friendly(parseKey(t.Date)) + ' ♻️'); }
+          trashSheet();
+        };
+      });
+      if ($('trAll')) $('trAll').onclick = function () {
+        var n = 0;
+        list.forEach(function (rec) { if (trashRestore(rec)) n++; });
+        saveTrash([]);
+        if (n) { save(); render(); }
+        say('Restored ' + n + ' task' + (n === 1 ? '' : 's') + ' ♻️');
+        closeSheet();
+      };
+    });
+  }
+
   // Applies a change and returns a function that reverts it. Shows an Undo toast when given a message.
   function withUndo(message, change) {
     var before = snapshot(), seriesBefore = JSON.parse(JSON.stringify(series));
     change();
     save(); render();
-    var undo = function () { tasks = before.map(normalize); series = seriesBefore; save(); render(); say('Undone ↩️'); };
+    var goneIds = trashAdd(before);
+    var undo = function () { tasks = before.map(normalize); series = seriesBefore; save(); render(); trashDrop(goneIds); say('Undone ↩️'); };
     if (message) say(message, undo);
     return undo;
   }
@@ -1070,7 +1140,7 @@
     if (undo) el.querySelector('button').onclick = function () { el.classList.remove('show'); undo(); };
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.classList.remove('show'); }, undo ? 5000 : 2200);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, undo ? 8000 : 2200);
   }
 
   // ---------- Bottom sheets ----------
@@ -1754,6 +1824,7 @@
       case 'today': return [a, '☀️', 'Jump to today', ''];
       case 'move': return [a, '➡️', 'Move unfinished to tomorrow', ''];
       case 'clear': return [a, '🧹', 'Clear done tasks', ''];
+      case 'trash': return [a, '♻️', 'Recently removed', trashCount() ? trashCount() + (trashCount() === 1 ? ' task' : ' tasks') : 'Get tasks back'];
       case 'recap': return [a, '📊', 'Weekly recap', 'See your week'];
       case 'joy': return [a, '🌟', 'Your Joy', 'Level ' + levelOf(game.xp) + ' · ' + Object.keys(game.badges).length + ' badges'];
       case 'smart': return [a, '✨', 'Smart add (AI)', smartOn() ? 'On' : 'Off'];
@@ -1846,7 +1917,7 @@
   function menuSheet() {
     var html = '<h2>⚙️ Settings</h2><div class="opts">' +
       optSection('Appearance', ['palette']) +
-      optSection('Quick actions', ['search', 'today', 'move', 'clear', 'someday']) +
+      optSection('Quick actions', ['search', 'today', 'move', 'clear', 'trash', 'someday']) +
       optSection('Your progress', ['recap', 'joy']) +
       optSection('Preferences', ['smart', 'reminders', 'backup', 'more']) +
       '</div><p class="muted">Smart add sends only the sentence you typed or said to the Daily Joy server, which turns it into tasks. Turn it off to use the built-in parser only.</p>';
@@ -1857,6 +1928,7 @@
     // rows that open another sheet swap it in place
     if (a === 'palette') { paletteSheet(); return; }
     if (a === 'someday') { somedaySheet(); return; }
+    if (a === 'trash') { trashSheet(); return; }
     if (a === 'search') { searchSheet(); return; }
     if (a === 'reminders') { groupSheet('🔔 Reminders', '', ['alarm', 'push', 'brief', 'wrap', 'testsound']); return; }
     if (a === 'backup') { groupSheet('📦 Backup', 'Your tasks are saved on this device only. Use Export and Import to move them to another phone or to the Daily Joy PC app (its file is <b>%APPDATA%\\DailyTasks\\tasks.json</b>).', ['export', 'import']); return; }
