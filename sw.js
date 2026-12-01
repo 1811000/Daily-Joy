@@ -1,13 +1,16 @@
 // Daily Joy service worker: caches the app so it opens with no internet.
 // Bump VERSION whenever you change a file so phones pick up the new copy.
-var VERSION = 'dailyjoy-v26bf';
+var VERSION = 'dailyjoy-v26bg';
 // Push server address. Must match PUSH_SERVER in app.js. Leave '' until the Worker is deployed.
 var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
 var FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
              'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
+  // Each file on its own: one that fails to download (an icon, say) must not stop the update from installing.
+  e.waitUntil(caches.open(VERSION).then(function (c) {
+    return Promise.all(FILES.map(function (f) { return c.add(f).catch(function () {}); }));
+  }).then(function () { return self.skipWaiting(); }));
 });
 
 self.addEventListener('activate', function (e) {
@@ -35,9 +38,10 @@ self.addEventListener('push', function (e) {
       if (!items.length) {
         return self.registration.showNotification('Daily Joy', { body: 'You have a task due.', tag: 'dailyjoy-due', icon: 'icons/icon-192.png' });
       }
-      return Promise.all(items.map(function (it) {
+      return Promise.all(items.map(function (it, i) {
+        // A tag per reminder, so two tasks with the same title (or the same task on two days) don't replace each other
         return self.registration.showNotification(it.time ? it.time + '  ' + it.title : it.title, {
-          body: 'Daily Joy reminder', tag: 'dailyjoy-' + it.title, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png'
+          body: 'Daily Joy reminder', tag: 'dailyjoy-' + Date.now() + '-' + i, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png'
         });
       }));
     })
@@ -71,8 +75,10 @@ self.addEventListener('fetch', function (e) {
   }
   e.respondWith(
     fetch(e.request).then(function (res) {
-      var copy = res.clone();
-      caches.open(VERSION).then(function (c) { c.put(e.request, copy); });
+      if (res.ok) {   // never keep an error page (404, 500) as the offline copy
+        var copy = res.clone();
+        caches.open(VERSION).then(function (c) { c.put(e.request, copy); });
+      }
       return res;
     }).catch(function () {
       return caches.match(e.request, { ignoreSearch: true }).then(function (r) { return r || caches.match('index.html'); });

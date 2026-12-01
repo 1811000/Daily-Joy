@@ -167,8 +167,12 @@
     };
   }
   function load() {
-    try { var a = JSON.parse(localStorage.getItem(STORE) || '[]'); return Array.isArray(a) ? a.map(normalize) : []; }
-    catch (e) { return []; }
+    var raw = null;
+    try { raw = localStorage.getItem(STORE); var a = JSON.parse(raw || '[]'); if (Array.isArray(a)) return a.map(normalize); }
+    catch (e) { /* fall through */ }
+    // Damaged data: keep a copy aside before the next save writes over it
+    try { if (raw) localStorage.setItem(STORE + '.damaged', raw); } catch (e) { /* storage full */ }
+    return [];
   }
   function loadSeries() {
     try { var o = JSON.parse(localStorage.getItem(SERIES) || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; }
@@ -445,7 +449,7 @@
     var input = $('newTitle'), text = input.value.trim();
     if (!text) { input.focus(); return; }
     input.value = '';
-    addByVoice(text, true);          // typed text always uses the built-in parser (dates, priority, several tasks); only the mic uses Smart add (AI), to save the daily limit
+    if (addByVoice(text, true) === false) input.value = text;          // nothing added: keep what was typed. Typed text always uses the built-in parser (dates, priority, several tasks); only the mic uses Smart add (AI), to save the daily limit
     newTime = '';
   }
   // Adds a task (and, when a repeat is chosen, starts its series and creates the coming ones).
@@ -500,16 +504,20 @@
     return '';
   }
   function dayTime(part) { return { morning: '09:00', afternoon: '14:00', evening: '18:00', tonight: '20:00', night: '21:00' }[part]; }
+  // "the 31st" -> the next month that has a 31st (skips short months instead of giving up)
   function nextDayOfMonth(day) {
-    var t = today(), d = new Date(t.getFullYear(), t.getMonth(), day);
-    if (d.getDate() !== day || d < t) { d = new Date(t.getFullYear(), t.getMonth() + 1, day); if (d.getDate() !== day) return null; }
-    return d;
+    var t = today();
+    for (var i = 0; i < 13; i++) {
+      var d = new Date(t.getFullYear(), t.getMonth() + i, day);
+      if (d.getDate() === day && d >= t) return d;
+    }
+    return null;
   }
   // "Gym at 6 pm tomorrow, high priority" ->
   //   { title: "Gym", date: <Date or null>, time: "18:00" or "", priority: 2 or null, category: "health" or "" }
   function parseSpoken(text) {
     var s = ' ' + text.replace(/[,;]/g, ' ').replace(/[.!?]+(?=\s|$)/g, '').replace(/\s+/g, ' ').trim() + ' ';
-    var d = null, time = '', priority = null, tonight = false, m;
+    var d = null, time = '', priority = null, tonight = false, m, badDate = '', badTime = '', wdLead = '';
     // Day numbers said in words, before a month: "twenty december", "at twenty first of december", "the twentieth of december"
     var TENS = { twenty: 20, thirty: 30 }, ORDN = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14, fifteenth: 15, sixteenth: 16, seventeenth: 17, eighteenth: 18, nineteenth: 19, twentieth: 20, thirtieth: 30 };
     var DAYW = '\\b(?:(twenty|thirty)(?:[\\s-]+(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth))?|(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|thirtieth))\\b';
@@ -527,7 +535,9 @@
     var amt = '(\\d+(?:\\.\\d+)?|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty)';
     if ((m = /\sin\s+(?:a\s+)?couple\s+(?:of\s+)?days(?=\s)/i.exec(s))) { d = addDays(today(), 2); s = s.replace(m[0], ' '); }
     else if ((m = /\sin\s+(?:a\s+)?couple\s+(?:of\s+)?(?:weeks)(?=\s)/i.exec(s))) { d = addDays(today(), 14); s = s.replace(m[0], ' '); }
-    else if ((m = /\s(?:in\s+(?:a|one)\s+month|next\s+month)(?=\s)/i.exec(s))) { var nm = today(); d = new Date(nm.getFullYear(), nm.getMonth() + 1, nm.getDate()); s = s.replace(m[0], ' '); }
+    else if ((m = /\s(?:in\s+(?:a|one)\s+month|next\s+month)(?=\s)/i.exec(s))) {   // Jan 31 + 1 month = Feb 28/29, not March 3
+      var nm = today(); d = new Date(nm.getFullYear(), nm.getMonth() + 1, Math.min(nm.getDate(), new Date(nm.getFullYear(), nm.getMonth() + 2, 0).getDate())); s = s.replace(m[0], ' ');
+    }
     else if ((m = /\sin\s+(?:about\s+)?half\s+an?\s+hour(?=\s)/i.exec(s))) { time = '+30'; s = s.replace(m[0], ' '); }
     else if ((m = /\sin\s+(?:about\s+)?an?\s+hour\s+and\s+a\s+half(?=\s)/i.exec(s))) { time = '+90'; s = s.replace(m[0], ' '); }
     else if ((m = new RegExp('\\sin\\s+(?:about\\s+)?' + amt + '\\s*(minutes?|mins?|hours?|hrs?|days?|weeks?)(?=\\s)', 'i').exec(s))) {
@@ -551,20 +561,22 @@
       }
       else if ((m = /\s(?:on\s+)?(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(?:the\s+)?month\s+of\s+/i.exec(s))) { /* unlikely phrase: ignore */ }
       if (!d && (m = new RegExp('\\s(?:on\\s+|at\\s+|by\\s+)?(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?' + MONRX + '(?:\\s+(20\\d\\d))?(?=\\s)', 'i').exec(s))) {
-        d = dateOf(MONS3.indexOf(m[2].toLowerCase().slice(0, 3)), +m[1], m[3]); if (d) s = s.replace(m[0], ' ');
+        d = dateOf(MONS3.indexOf(m[2].toLowerCase().slice(0, 3)), +m[1], m[3]); if (d) s = s.replace(m[0], ' '); else badDate = m[1] + ' ' + m[2];
       }
       if (!d && (m = new RegExp('\\s(?:on\\s+|at\\s+|by\\s+)?' + MONRX + '\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?(?![:.]?\\d)(?!\\s*(?:a\\.?m|p\\.?m|o\'?clock))(?:\\s+(20\\d\\d))?(?=\\s)', 'i').exec(s))) {
-        d = dateOf(MONS3.indexOf(m[1].toLowerCase().slice(0, 3)), +m[2], m[3]); if (d) s = s.replace(m[0], ' ');
+        d = dateOf(MONS3.indexOf(m[1].toLowerCase().slice(0, 3)), +m[2], m[3]); if (d) s = s.replace(m[0], ' '); else badDate = badDate || m[1] + ' ' + m[2];
       }
       if (!d && (m = /\s(?:on\s+)?the\s+(\d{1,2})(?:st|nd|rd|th)(?=\s)/i.exec(s))) {
-        d = +m[1] >= 1 && +m[1] <= 31 ? nextDayOfMonth(+m[1]) : null; if (d) s = s.replace(m[0], ' ');
+        d = +m[1] >= 1 && +m[1] <= 31 ? nextDayOfMonth(+m[1]) : null; if (d) s = s.replace(m[0], ' '); else badDate = badDate || 'the ' + m[1];
       }
       if (!d && (m = /\s(?:this\s+|on\s+the\s+|on\s+)?weekend(?=\s)/i.exec(s))) {
         d = addDays(today(), (6 - today().getDay() + 7) % 7); s = s.replace(m[0], ' ');
       }
       if (!d && (m = /\snext\s+week(?=\s)/i.exec(s))) { d = addDays(today(), 7); s = s.replace(m[0], ' '); }
       if (!d && (m = /\s(?:on\s+)?(?:this\s+|next\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)(?=\s)/i.exec(s))) {
-        d = addDays(today(), (WDN.indexOf(m[1].toLowerCase()) - today().getDay() + 7) % 7 || 7); s = s.replace(m[0], ' ');
+        d = addDays(today(), (WDN.indexOf(m[1].toLowerCase()) - today().getDay() + 7) % 7 || 7);
+        if (m.index === 0 && m[0].trim().toLowerCase() === m[1].toLowerCase()) wdLead = WDL[WDN.indexOf(m[1].toLowerCase())];   // "Friday drinks"
+        s = s.replace(m[0], ' ');
       }
     }
 
@@ -593,10 +605,10 @@
         if (!pm && h === 12) h = 0;
         time = pad(h) + ':' + pad(mi); s = s.replace(m[0], ' ');
       }
-      else if ((m = /\sat\s+(\d{1,2})(?::(\d{2}))?(?:\s*o'?clock)?(?=\s)(?!\s+(?:of\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s)/i.exec(s)) && +m[1] <= 23 && (m[2] ? +m[2] : 0) <= 59) {
+      else if ((m = /\sat\s+(\d{1,2})(?:[:.](\d{2}))?(?:\s*o'?clock)?(?=\s)(?!\s+(?:of\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s)/i.exec(s)) && +m[1] <= 23 && (m[2] ? +m[2] : 0) <= 59) {
         h = +m[1]; mi = m[2] ? +m[2] : 0;
         if (h >= 1 && h <= 6) h += 12;                  // "at 6" usually means the evening
-        else if (tonight && h < 12) h += 12;
+        else if (h < 12 && (tonight || /\s(?:dinner|supper|drinks|party|evening|night)(?=\s)/i.test(s))) h += 12;   // "dinner at 7" = 19:00
         time = pad(h) + ':' + pad(mi); s = s.replace(m[0], ' ');
       }
       if (!time && (m = /\s(?:in the\s+|this\s+)?(morning|afternoon|evening|tonight|night)(?=\s)/i.exec(s))) {
@@ -605,6 +617,8 @@
       }
       if (!time && tonight) time = dayTime('tonight');
     }
+    // A time that looks like one but is not real ("13pm", "6:75pm", "at 24:00") stays in the title, and the user is told.
+    if (!time && (m = /\s((?:at\s+)?\d{1,2}(?:[:.]\d{2})?\s*(?:a\.?m|p\.?m)\.?|at\s+\d{1,2}[:.]\d{2})(?=\s)/i.exec(s))) badTime = m[1].trim();
 
     var title = s.replace(/\s+/g, ' ').trim()
       // command words the user says to the app, never part of the task: "add", "create", "add a task to my list"
@@ -612,9 +626,11 @@
       .replace(/^(?:please\s+)?(?:(?:remind me|reminder|remember|don'?t forget|i should|i must|i want|i wanna|i gotta|i got to|i'?ll|i will|set (?:a |an )?reminder)(?:\s+(?:to|for|about|that))?|(?:i need|i have|i got)(?:\s+(?:a|an))?(?:\s+(?:to|for|about|that))?)\s+/i, '')
       .replace(/^(?:to|and|then)\s+/i, '')
       .replace(/\s+(at|on|by|for|to|in|and|then|the|this|next)$/i, '').trim();
+    if (wdLead && /^(?:drinks|prayers?|brunch|party|night|market|mass|service|movies?|football|game)$/i.test(title)) title = wdLead + ' ' + title.toLowerCase();   // "Friday drinks" keeps its name
+    var empty = !title || /^(?:at|on|by|for|to|in|and|then|the|this|next|every|some ?day|one day)$/i.test(title);
     if (!title) title = text.trim();
     title = title.charAt(0).toUpperCase() + title.slice(1);
-    return { title: title, date: d, time: time, priority: priority, category: guessCat(title) };
+    return { title: title, date: d, time: time, priority: priority, category: guessCat(title), empty: empty, badDate: badDate, badTime: badTime };
   }
   // month index + day -> the next such date (this year, or next year if it already passed)
   function dateOf(month, day, year) {
@@ -634,26 +650,49 @@
   // One sentence can hold several tasks: "gym at 6pm then call mom tomorrow at noon".
   // A bare "and" only splits when a task verb follows ("gym at 6pm and call mom"), so "salt and pepper" stays one task.
   var SPLIT_RX = /\s+(?:and then|and also|and remind me to|and remember to|and don'?t forget to|then|also|next task|another task|another reminder|new task|new reminder)\s+|\s+and(?=\s+i\s+(?:want|wanna|need|have|should|must|will|gotta|got to|am going|'m going)\b)\s+|\s+and(?=\s+(?:add|create|call|text|message|email|e-mail|buy|get|pick|pay|send|book|check|clean|do|finish|write|read|study|walk|go|meet|take|make|cook|wash|feed|water|renew|cancel|order|submit|remind|remember|visit|fix|print|drop|return|practi[cs]e|review|prepare|plan|schedule|watch|wake|sign|update|upload|brush|shower|stretch|sleep|tidy|vacuum|mop|bring|collect|register|apply|reply|answer|pack)\b)\s+/i;
+  // "meeting tomorrow at 9am and lunch friday at 1pm": "and" before an event word splits only when both sides have their own day or time,
+  // so "bread and dinner rolls" stays one task.
+  var EVENT_AND_RX = /\s+and\s+(?=(?:lunch|dinner|breakfast|brunch|supper|meeting|appointment|dentist|doctor|gym|class|lesson|party|drinks|coffee|interview|haircut|flight|training|practice|yoga|football|run)\b)/i;
+  var WHEN_RX = /(?:^|\s)(?:\d{1,2}(?:[:.]\d{2})?\s*(?:a\.?m|p\.?m)|at\s+\d|noon|midnight|today|tonight|tomorrow|(?:sun|mon|tues|wednes|thurs|fri|satur)day|morning|afternoon|evening|next\s+week|in\s+\d+\s+\w+)(?=\s|$|[.,!?])/i;
+  function splitEvents(part) {
+    var m = EVENT_AND_RX.exec(part);
+    if (!m) return [part];
+    var a = part.slice(0, m.index), b = part.slice(m.index + m[0].length);
+    if (!WHEN_RX.test(a) || !WHEN_RX.test(b)) return [part];
+    return [a].concat(splitEvents(b));
+  }
   function addByVoice(text, typed) {
     var sdi = somedayIntent(text);
     if (sdi) { addSomedayFromText(sdi); return; }
     text = text.replace(/[“”"«»]/g, '').replace(/\s*[,;]+\s*/g, ' ').replace(/\s+/g, ' ').trim();   // dictation adds commas: "6pm, then, call mom"
-    var parts = text.split(SPLIT_RX).map(function (x) { return x.trim(); })
+    var parts = [];
+    text.split(SPLIT_RX).forEach(function (x) { parts = parts.concat(splitEvents(x || '')); });
+    parts = parts.map(function (x) { return x.trim(); })
       // a part that is only a command word ("add", "add a task", "create") is not a task
       .filter(function (x) { return x && !/^(?:please\s+)?(?:add|create|new|remind me|reminder)(?:\s+(?:a|an|new|another))?(?:\s+(?:task|reminder|to-?do|item))?$/i.test(x); });
     if (!parts.length) { say('What should I add? Try “Gym at 6pm tomorrow” ✨'); return; }
-    var added = [];
+    var added = [], notes = [];
     parts.forEach(function (part) {
+      // "every other day" / "every 3 days" is not a repeat the app has: take it out of the title and say so
+      var odd = /(?:^|\s)every\s+(?:other|2|two|3|three|4|four|5|five|6|six)\s+days?(?=\s|$|[.,!?])/i.exec(part);
+      if (odd) { part = (part.slice(0, odd.index) + ' ' + part.slice(odd.index + odd[0].length)).replace(/\s+/g, ' ').trim(); notes.push('“' + odd[0].trim() + '” is not a repeat option, so pick one in the task'); }
+      // A part with only a repeat word ("every day", "daily") has nothing to add
+      if (/^(?:every\s+\S+|daily|weekly|monthly|weekdays|bi-?weekly|fortnightly)$/i.test(part) || !part) return;
       var rp = extractRepeat(part), rule = newRepeat, wd = null;
       if (rp) { part = rp.rest; rule = rp.rule; wd = rp.weekday; }
-      var p = parseSpoken(part), when = p.date || view, time = p.time || newTime;
+      var p = parseSpoken(part);
+      if (p.empty) return;                 // only a day or a time ("tomorrow", "at 6pm"): no task name
+      if (p.badDate) notes.push('there is no ' + p.badDate + ', so check the day');
+      if (p.badTime) notes.push('“' + p.badTime + '” is not a real time, so set it in the task');
+      var when = p.date || view, time = p.time || newTime;
       if (wd !== null) when = nextWeekday(today(), wd);
       var prio = p.priority !== null ? p.priority : newPrio;
       var cat = newCat === 'general' && p.category ? p.category : newCat;
       createTask(p.title, when, time, rule, prio, cat);
       added.push({ p: p, when: when, time: time, rule: rule, prio: prio, cat: cat });
     });
-    newRepeat = '';
+    if (!added.length) { say(notes.length ? cap(notes[0]) + ' 🤔' : 'What should I add? Try “Gym at 6pm tomorrow” ✨', null, 5000); return false; }
+    newRepeat = ''; newTime = '';
     if (filter === 'done') filter = 'all';
     if (catFilter) catFilter = null;
     render();
@@ -665,8 +704,10 @@
     } else {
       msg = 'Added ' + added.length + ' tasks: ' + added.map(function (a) { return a.p.title; }).join(', ') + '.';
     }
-    say(msg + ' ✅');
+    if (notes.length) say(msg + ' But ' + notes.join(', and ') + ' 🤔', null, 6000);
+    else say(msg + ' ✅');
   }
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
   // ---- Smart add: Claude (through the Worker) turns one sentence into tasks; you confirm them before they are saved ----
   // Falls back to the built-in parser above when it's off, offline, not set up, or anything goes wrong.
   var SMART = 'dailyjoy.smart', smartDown = false, smartBusy = false;
@@ -732,6 +773,13 @@
   }
   function smartSheet(list, text, typed, snap) {
     var saved = false;
+    // The server's date and time are checked here too: a bad one is dropped, never saved as a broken task.
+    list.forEach(function (t) {
+      if (!t || typeof t !== 'object') return;
+      if (t.date && !validDate(t.date)) t.date = '';
+      if (t.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(t.time)) t.time = '';
+    });
+    list = list.filter(function (t) { return t && typeof t === 'object'; });
     function isEdit(t) { var o = t.editOf ? find(t.editOf) : null; return !!(o && !o.Series); }
     function isRemove(t) { return isEdit(t) && t.remove === true; }
     function isDone(t) { return isEdit(t) && t.done === true && t.remove !== true; }
@@ -770,6 +818,7 @@
       $('saOk').onclick = function () {
         if (!items.length) { closeSheet(); return; }
         saved = true;
+        var snapshotBefore = snapshot(), seriesBefore = JSON.parse(JSON.stringify(series));
         var added = [], updated = [], removed = [], finished = [];
         items.forEach(function (t) {
           var d = t.date ? parseKey(t.date) : snap.day;
@@ -779,8 +828,9 @@
           var old = t.editOf ? find(t.editOf) : null;
           if (old && !old.Series) {
             if (t.remove === true) {
-              // A delete: remove the existing task (the sentence said cancel/delete).
-              tasks = tasks.filter(function (x) { return x.Id !== old.Id; });
+              // A delete: remove the existing task (the sentence said cancel/delete). It goes to Recently removed, with Undo.
+              var gone = old.Id;
+              tasks = tasks.filter(function (x) { return x.Id !== gone; });
               removed.push(old.Title);
               return;
             }
@@ -803,7 +853,6 @@
           createTask(t.title, d, t.time || snap.time, rule, p, c);
           added.push(t.title);
         });
-        save();
         newRepeat = ''; newTime = '';
         if (filter === 'done') filter = 'all';
         if (catFilter) catFilter = null;
@@ -813,6 +862,14 @@
         if (updated.length) msg += (msg ? ' ' : '') + 'Updated ' + updated.join(', ') + '.';
         if (removed.length) msg += (msg ? ' ' : '') + 'Deleted ' + removed.join(', ') + '.';
         if (finished.length) msg += (msg ? ' ' : '') + 'Marked done: ' + finished.join(', ') + '.';
+        if (removed.length && !added.length && !updated.length && !finished.length) {
+          // Only deletes: use the same Undo as the rest of the app (the task is in Recently removed too).
+          var before = snapshotBefore, goneIds = trashAdd(before, seriesBefore);
+          save();
+          say(msg + ' ✅', function () { tasks = before.map(normalize); series = seriesBefore; save(); render(); trashDrop(goneIds); say('Undone ↩️'); });
+          return;
+        }
+        save();
         say(msg + ' ✅');
       };
     }
@@ -904,13 +961,19 @@
   }
   function saveTrash(a) { lsSet(TRASH, a.length ? JSON.stringify(a) : ''); }
   // Saves the tasks that disappeared since `before`; returns their ids.
-  function trashAdd(before) {
+  // When a whole repeat was stopped, its recipe goes along (s) so a restore can start the repeat again.
+  function trashAdd(before, seriesBefore) {
     var have = {}, ids = [];
     tasks.forEach(function (t) { have[t.Id] = 1; });
     var gone = before.filter(function (t) { return !have[t.Id]; });
     if (!gone.length) return ids;
     var now = Date.now(), tr = loadTrash().filter(function (r) { return now - r.at < TRASH_DAYS * 864e5; });
-    gone.forEach(function (t) { ids.push(t.Id); tr.unshift({ t: t, at: now }); });
+    gone.forEach(function (t) {
+      ids.push(t.Id);
+      var r = { t: t, at: now }, sid = t.Series;
+      if (sid && seriesBefore && seriesBefore[sid] && !series[sid]) r.s = seriesBefore[sid];
+      tr.unshift(r);
+    });
     saveTrash(tr.slice(0, TRASH_MAX));
     return ids;
   }
@@ -922,10 +985,24 @@
     var now = Date.now();
     return loadTrash().filter(function (r) { return now - r.at < TRASH_DAYS * 864e5; }).length;
   }
+  // A repeating task comes back as part of its repeat. If the whole repeat was stopped, restoring one of its tasks starts it again
+  // (from that day on); the rest of the repeat is then made by fillRepeats(), so it never comes back as many single tasks.
   function trashRestore(rec) {
     if (find(rec.t.Id)) return null;
     var c = {}; for (var k in rec.t) c[k] = rec.t[k];
-    c.Series = ''; c.Repeat = '';   // a restored repeating task comes back as a single task
+    var sid = c.Series ? String(c.Series) : '';
+    // Trash from older versions has no recipe: several tasks of one repeat removed at the same moment means the repeat was stopped.
+    var stopped = rec.s && REPEAT[rec.s.Rule] ||
+      (sid && REPEAT[c.Repeat] && loadTrash().filter(function (r) { return r.t.Series === sid && r.at === rec.at; }).length > 1);
+    if (sid && !series[sid] && stopped) {
+      var s = rec.s && REPEAT[rec.s.Rule] ? JSON.parse(JSON.stringify(rec.s))
+        : { Rule: c.Repeat, Title: c.Title, Notes: c.Notes, Time: c.Time, Priority: c.Priority, Category: c.Category, Nag: c.Nag, Anchor: c.Date };   // older trash: rebuild the recipe from the task
+      s.Through = validDate(c.Date) ? c.Date : key(today());
+      series[sid] = s;
+    }
+    if (sid && series[sid]) {
+      if (tasks.some(function (x) { return x.Series === sid && x.Date === c.Date; })) return null;   // that day of the repeat is already there
+    } else { c.Series = ''; c.Repeat = ''; }   // its repeat is gone: it comes back as a single task
     var t = normalize(c);
     tasks.push(t);
     return t;
@@ -967,7 +1044,7 @@
         b.onclick = function () {
           var rec = list[+b.dataset.i], t = rec && trashRestore(rec);
           if (rec) saveTrash(loadTrash().filter(function (r) { return !(r.t.Id === rec.t.Id && r.at === rec.at); }));
-          if (t) { save(); render(); say('Restored “' + truncate(t.Title, 22) + '” to ' + friendly(parseKey(t.Date)) + ' ♻️'); }
+          if (t) { fillRepeats(); save(); render(); say('Restored “' + truncate(t.Title, 22) + '” to ' + friendly(parseKey(t.Date)) + ' ♻️'); }
           trashSheet();
         };
       });
@@ -975,7 +1052,7 @@
         var n = 0;
         list.forEach(function (rec) { if (trashRestore(rec)) n++; });
         saveTrash([]);
-        if (n) { save(); render(); }
+        if (n) { fillRepeats(); save(); render(); }
         say('Restored ' + n + ' task' + (n === 1 ? '' : 's') + ' ♻️');
         closeSheet();
       };
@@ -987,7 +1064,7 @@
     var before = snapshot(), seriesBefore = JSON.parse(JSON.stringify(series));
     change();
     save(); render();
-    var goneIds = trashAdd(before);
+    var goneIds = trashAdd(before, seriesBefore);
     var undo = function () { tasks = before.map(normalize); series = seriesBefore; save(); render(); trashDrop(goneIds); say('Undone ↩️'); };
     if (message) say(message, undo);
     return undo;
@@ -1015,10 +1092,21 @@
   }
   function truncate(s, n) { return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 
+  // Moves tasks to day k. A repeating task whose repeat already has a task on that day is merged into it (dropped),
+  // so one day never shows the same repeat twice.
+  function moveTasks(list, k) {
+    var drop = {};
+    list.forEach(function (t) {
+      if (t.Series && tasks.some(function (x) { return x !== t && !drop[x.Id] && x.Series === t.Series && x.Date === k; })) drop[t.Id] = 1;
+      else t.Date = k;
+    });
+    if (Object.keys(drop).length) tasks = tasks.filter(function (x) { return !drop[x.Id]; });
+    return list.length;
+  }
   function bringOverdue() {
     var tk = key(today()), moved = 0;
     var undo = withUndo('', function () {
-      tasks.forEach(function (t) { if (!t.Done && t.Date < tk) { t.Date = tk; moved++; } });
+      moved = moveTasks(tasks.filter(function (t) { return !t.Done && t.Date < tk; }), tk);
     });
     say('Moved ' + moved + ' to today ☀️', undo);
   }
@@ -1045,7 +1133,7 @@
         b.onclick = function () {
           var t = find(b.dataset.id); if (!t) return;
           var title = t.Title;
-          withUndo('Moved “' + truncate(title, 22) + '” to today ☀️', function () { t.Date = tk; });
+          withUndo('Moved “' + truncate(title, 22) + '” to today ☀️', function () { moveTasks([t], tk); });
           lateSheet();
         };
       });
@@ -1057,7 +1145,7 @@
     var count = tasksOn(vk).filter(function (t) { return !t.Done; }).length;
     if (!count) { say('Nothing unfinished to move 🙌'); return; }
     withUndo('Moved ' + count + ' to ' + friendly(addDays(view, 1)) + ' ➡️', function () {
-      tasks.forEach(function (t) { if (t.Date === vk && !t.Done) t.Date = nk; });
+      moveTasks(tasks.filter(function (t) { return t.Date === vk && !t.Done; }), nk);
     });
   }
 
@@ -1098,6 +1186,18 @@
       Created: nowTicks(), Category: 'general',
       Profile: { v: 1, game: game, palette: palSaved(), theme: savedTheme() || '', pal: palChoice() } };
   }
+  // The repeat recipes, so repeats keep going after an import on a new phone (task-shaped, like the profile).
+  function seriesExport() {
+    return { Id: 'dj-repeats', Title: 'Daily Joy repeats', Notes: '', Date: key(today()), Time: '', Priority: 1, Done: true,
+      Created: nowTicks(), Category: 'general', Repeats: series };
+  }
+  // A repeat recipe from a file, cleaned; null when it is not usable.
+  function normSeries(s) {
+    if (!s || typeof s !== 'object' || !REPEAT[s.Rule] || !validDate(s.Through)) return null;
+    var t = normalize({ Title: s.Title, Notes: s.Notes, Date: s.Through, Time: s.Time, Priority: s.Priority, Category: s.Category, Nag: s.Nag });
+    return { Rule: s.Rule, Title: t.Title, Notes: t.Notes, Time: t.Time, Priority: t.Priority, Category: t.Category, Nag: t.Nag,
+      Anchor: validDate(s.Anchor) ? s.Anchor : s.Through, Through: s.Through };
+  }
   // Restores a profile from a backup. Progress is merged (never lowered); theme and companion are taken from the backup.
   // Returns a function that puts everything back as it was.
   function applyProfile(p) {
@@ -1121,7 +1221,7 @@
     };
   }
   function exportTasks() {
-    var json = JSON.stringify(tasks.concat(someday.map(sdExport), somedayDone.map(dnExport), [profileExport()]), null, 2);
+    var json = JSON.stringify(tasks.concat(someday.map(sdExport), somedayDone.map(dnExport), [profileExport(), seriesExport()]), null, 2);
     var name = 'daily-joy-tasks-' + key(today()) + '.json';
     var file;
     try { file = new File([json], name, { type: 'application/json' }); } catch (e) { file = null; }
@@ -1136,19 +1236,28 @@
     say('Exported ' + (tasks.length + someday.length) + ' item' + (tasks.length + someday.length === 1 ? '' : 's') + ' 📦');
   }
   function importTasks(file) {
+    if (file && file.size > 5 * 1024 * 1024) { say('That file is too big for a Daily Joy backup 🤔'); return; }
     var r = new FileReader();
     r.onload = function () {
       var data;
       try {
         var text = String(r.result).replace(/^\uFEFF/, '');
         data = JSON.parse(text);
-        if (!Array.isArray(data)) throw new Error('not a list');
+        if (!Array.isArray(data) || data.length > 20000) throw new Error('not a list');
       } catch (e) { say('That file doesn’t look like a task list 🤔'); return; }
-      var added = 0, updated = 0, skipped = 0, sdAdded = 0, sdDoneAdded = false, profile = null;
+      var added = 0, updated = 0, skipped = 0, badDay = 0, sdAdded = 0, sdDoneAdded = false, profile = null;
+      var sdBefore = JSON.stringify(someday), sdDoneBefore = JSON.stringify(somedayDone), got = {};
       var undo = withUndo('', function () {
         data.forEach(function (raw) {
           if (!raw || typeof raw !== 'object') return;
           if (raw.Profile && typeof raw.Profile === 'object') { profile = raw.Profile; return; }
+          if (raw.Id === 'dj-repeats') {
+            if (raw.Repeats && typeof raw.Repeats === 'object' && !Array.isArray(raw.Repeats)) Object.keys(raw.Repeats).forEach(function (sid) {
+              var s = /^[A-Za-z0-9_-]{1,64}$/.test(sid) && normSeries(raw.Repeats[sid]);
+              if (s && !series[sid]) series[sid] = s;   // a repeat already on this phone is kept as it is
+            });
+            return;
+          }
           if (raw.Someday === true && raw.Done === true) {
             var dn = normDone({ Id: raw.Id, Title: raw.Title, Category: raw.Category, Done: raw.Date });
             if (!somedayDone.some(function (x) { return x.Id === dn.Id; })) { somedayDone.push(dn); sdDoneAdded = true; }
@@ -1169,34 +1278,45 @@
             var same = tasks.filter(function (x) { return x.Title === t.Title && x.Date === t.Date && x.Time === t.Time; })[0];
             if (same) { skipped++; return; }
           }
+          got[t.Id] = 1;
+          if (!validDate(raw.Date)) badDay++;    // no real day in the file: it lands on today
           if (cur) { Object.assign(cur, t); updated++; } else { tasks.push(t); added++; }
         });
+        // A task whose repeat is not in the file (older backup) stays as a single task.
+        tasks.forEach(function (t) { if (got[t.Id] && t.Series && !series[t.Series]) { t.Series = ''; t.Repeat = ''; } });
+        fillRepeats();
       });
       if (sdAdded) saveSomeday();
       if (sdDoneAdded) saveSdDone();
-      var undoAll = undo;
-      if (profile) { var undoProfile = applyProfile(profile); undoAll = function () { undo(); undoProfile(); }; }
-      say('Imported: ' + added + ' new, ' + updated + ' updated' + (sdAdded ? ', ' + sdAdded + ' someday' : '') + (skipped ? ', ' + skipped + ' already there' : '') + (profile ? ' · level & theme' : '') + ' 📥', undoAll);
+      var undoSd = function () {
+        if (sdAdded) { someday = JSON.parse(sdBefore).map(normSomeday); saveSomeday(); }
+        if (sdDoneAdded) { somedayDone = JSON.parse(sdDoneBefore).map(normDone); saveSdDone(); }
+      };
+      var undoAll = function () { undo(); undoSd(); };
+      if (profile) { var undoProfile = applyProfile(profile); undoAll = function () { undo(); undoSd(); undoProfile(); }; }
+      say('Imported: ' + added + ' new, ' + updated + ' updated' + (sdAdded ? ', ' + sdAdded + ' someday' : '') + (skipped ? ', ' + skipped + ' already there' : '') + (profile ? ' · level & theme' : '') + (badDay ? ' · ' + badDay + ' had no valid day, put on today' : '') + ' 📥', undoAll);
     };
     r.readAsText(file);
   }
 
   // ---------- Toast ----------
   var toastTimer = null;
-  function say(text, undo) {
+  function say(text, undo, ms) {
     var el = $('toast');
     if (!text) return;
     el.innerHTML = '<span>' + esc(text) + '</span>' + (undo ? '<button type="button">Undo</button>' : '');
     if (undo) el.querySelector('button').onclick = function () { el.classList.remove('show'); undo(); };
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.classList.remove('show'); }, undo ? 8000 : 2200);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, ms || (undo ? 8000 : 2200));
   }
 
   // ---------- Bottom sheets ----------
   var sheetClose = null;
+  var sheetHideTimer = null;
   function openSheet(html, mount) {
     var s = $('sheet'), b = $('backdrop');
+    clearTimeout(sheetHideTimer);   // a sheet closed just before must not hide this one when its timer fires
     s.innerHTML = '<div class="grab"></div>' + html;
     s.style.transform = ''; s.style.transition = ''; b.style.opacity = ''; b.style.transition = '';   // clear any drag leftovers
     s.hidden = false; b.hidden = false;
@@ -1208,7 +1328,8 @@
     if (s.hidden) return;
     s.classList.remove('show'); b.classList.remove('show');
     if (document.activeElement && s.contains(document.activeElement)) document.activeElement.blur();
-    setTimeout(function () { s.hidden = true; b.hidden = true; s.innerHTML = ''; }, 300);
+    clearTimeout(sheetHideTimer);
+    sheetHideTimer = setTimeout(function () { s.hidden = true; b.hidden = true; s.innerHTML = ''; }, 300);
     if (sheetClose) { var f = sheetClose; sheetClose = null; f(); }
   }
 
@@ -2052,7 +2173,7 @@
       unlockAudio.skipDance = true; unlockAudio(); unlockAudio.skipDance = false;
       // we're inside a tap, so play for real right away; that also unlocks the element
       if (webMode) { chime(); } else if (chimeEl) { useChime(); chimeEl.muted = false; chimeReady = true; chimeEl.currentTime = 0; var pp = chimeEl.play(); if (pp && pp.catch) pp.catch(webChime); } else webChime();
-      say('v26l · ' + (webMode ? 'web audio' : (navigator.audioSession ? 'player (no WebAudio)' : 'player, no audioSession')) + ' · if silent, turn the volume up 🔊'); closeSheet(); return; }
+      say((webMode ? 'web audio' : (navigator.audioSession ? 'player (no WebAudio)' : 'player, no audioSession')) + ' · if silent, turn the volume up 🔊'); closeSheet(); return; }
     closeSheet();
     setTimeout(function () {
       if (a === 'today') setView(today());
@@ -2092,6 +2213,8 @@
     s.Title = t.Title; s.Notes = t.Notes; s.Time = t.Time; s.Priority = t.Priority; s.Category = t.Category; s.Nag = t.Nag;
     if (ruleChanged) {                        // new pattern: rebuild everything after this one
       dropFuture(); s.Rule = rule; s.Anchor = t.Date; s.Through = t.Date; t.Repeat = rule;
+      // The earlier ones of this repeat show the new pattern too, so editing one of them later doesn't switch the repeat back.
+      tasks.forEach(function (x) { if (x.Series === sid) x.Repeat = rule; });
     } else {                                  // same pattern: refresh the future ones
       tasks.forEach(function (x) {
         if (x !== t && x.Series === sid && !x.Done && x.Date > t.Date) {
@@ -2261,7 +2384,9 @@
   // ---------- In-app alarm (works while Daily Joy is open) ----------
   var ALARM = 'dailyjoy.alarm', FIRED = 'dailyjoy.fired';
   var alarmOn = (function () { try { return localStorage.getItem(ALARM) !== '0'; } catch (e) { return true; } })();
-  var fired = (function () { try { return JSON.parse(localStorage.getItem(FIRED) || '{}'); } catch (e) { return {}; } })();
+  var fired = (function () {
+    try { var f = JSON.parse(localStorage.getItem(FIRED) || '{}'); return f && typeof f === 'object' && !Array.isArray(f) ? f : {}; } catch (e) { return {}; }
+  })();
   var snoozed = {}, alarmShowing = null, chimeTimer = null, audio = null, needSound = false;
 
   function saveFired() {
@@ -2555,7 +2680,16 @@
   ];
   var palMood = { e: '✨', line: '', sleepy: false };
   function lvlStart(L) { return 25 * (L - 1) * L; }   // level 2 at 50 XP, 3 at 150, 4 at 300, 5 at 500 ...
-  function levelOf(xp) { var L = 1; while (xp >= lvlStart(L + 1)) L++; return L; }
+  // Closed form (no loop), so even a hand-edited backup with a giant XP number cannot freeze the app.
+  function levelOf(xp) {
+    xp = +xp; if (!isFinite(xp) || xp <= 0) return 1;
+    var L = Math.max(1, Math.floor((1 + Math.sqrt(1 + 4 * xp / 25)) / 2));
+    while (L > 1 && lvlStart(L) > xp) L--;
+    while (lvlStart(L + 1) <= xp) L++;
+    return L;
+  }
+  var GAME_MAX = 10000000;
+  function gameNum(v) { v = Math.floor(+v); return isFinite(v) && v > 0 ? Math.min(v, GAME_MAX) : 0; }
   function levelTitle(L) { return TITLES[Math.min(L - 1, TITLES.length - 1)]; }
   function palChoice() { var p = lsGet(PALKEY); return PALS.indexOf(p) >= 0 ? p : PALS[0]; }
   function saveGame() { try { localStorage.setItem(GAME, JSON.stringify(game)); } catch (e) {} }
@@ -2571,7 +2705,7 @@
   }
   function normGame(g) {
     if (!g || typeof g !== 'object' || Array.isArray(g)) g = {};
-    var o = { xp: Math.max(0, +g.xp || 0), total: Math.max(0, +g.total || 0), high: Math.max(0, +g.high || 0), perfect: Math.max(0, +g.perfect || 0), paid: {}, badges: {} };
+    var o = { xp: gameNum(g.xp), total: gameNum(g.total), high: gameNum(g.high), perfect: gameNum(g.perfect), paid: {}, badges: {} };
     if (g.paid && typeof g.paid === 'object' && !Array.isArray(g.paid)) Object.keys(g.paid).slice(0, 2000).forEach(function (k) { o.paid[String(k).slice(0, 100)] = 1; });
     if (g.badges && typeof g.badges === 'object' && !Array.isArray(g.badges)) {
       BADGES.forEach(function (b) { if (g.badges[b.id]) o.badges[b.id] = String(g.badges[b.id]).slice(0, 10); });
@@ -2606,8 +2740,9 @@
   // A task was just finished: pay out XP once per task, check for a level-up and new badges.
   function gameDone(t) {
     var out = { xp: 0, levelUp: 0, badges: [], perfect: false };
-    var k = t.Id + '|' + t.Date;
-    if (game.paid[k]) return out;
+    // Pay once per task, whatever day it is on now (moving a done task to another day must not pay again).
+    var k = t.Id + '|' + t.Date, pre = t.Id + '|';
+    if (game.paid[k] || Object.keys(game.paid).some(function (x) { return x.indexOf(pre) === 0; })) return out;
     game.paid[k] = 1;
     var keys = Object.keys(game.paid);
     if (keys.length > 1500) keys.slice(0, keys.length - 1500).forEach(function (x) { delete game.paid[x]; });
@@ -2808,7 +2943,7 @@
           setTimeout(function () {
             var nk = key(addDays(today(), 1));
             withUndo('Moved ' + open.length + ' to tomorrow ➡️', function () {
-              tasks.forEach(function (t) { if (t.Date === tk && !t.Done) t.Date = nk; });
+              moveTasks(tasks.filter(function (t) { return t.Date === tk && !t.Done; }), nk);
             });
           }, 350);
         };

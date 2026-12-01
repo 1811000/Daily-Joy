@@ -498,7 +498,9 @@ html[data-theme="dark"] .toast button { color: #c2185b; }
 .field:focus { border-color: var(--accent); }
 textarea.field { resize: vertical; min-height: 84px; }
 .row { display: flex; gap: 8px; align-items: center; }
-.row > * { flex: 1; }
+.row > * { flex: 1; min-width: 0; }
+.row > .field { box-sizing: border-box; }
+@media (max-width: 360px) { .row > input.field { padding-left: 8px; padding-right: 8px; } }   /* date + time side by side on small phones */
 .sheet-actions { display: flex; gap: 8px; margin-top: 20px; }
 /* First-run welcome: progress dots and step cards */
 .wdots { display: flex; justify-content: center; gap: 6px; margin: 0 0 14px; }
