@@ -94,6 +94,7 @@ Someday holds the things you want to do *one day*. They never appear in your dai
 - **Reorder.** Drag the grip to put ideas in your own order within a category (for ideas with no month).
 - **Tick it off.** Finished ideas move to the **Dreams done** history.
 - **In your briefing.** If some ideas are marked "maybe by" this month, the morning briefing tells you how many.
+- **A random nudge.** With the morning briefing on, some mornings (never on a day with no open tasks) a small pop-up inside the app offers up to three random ideas to do today. It never sends a notification.
 
 ## Alerts when the app is closed
 
@@ -129,7 +130,7 @@ docs/                 install guide pictures and PDF
 ```
 
 - **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
-- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26bf` to `dailyjoy-v26bg`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
+- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26bg` to `dailyjoy-v26bh`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
 - **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
 
 ---
