@@ -2951,6 +2951,41 @@
     });
   }
 
+  // Someday nudge: in-app only, part of the morning briefing. Once the briefing time has passed, on a day that has
+  // open tasks, the app rolls a die (once per day) and may offer a few random Someday ideas to do today.
+  var SDNUDGE = 'dailyjoy.sdNudge';
+  function sdNudgeDue() {
+    var b = lsGet(BRIEF);
+    if (!b || !someday.length || Date.now() < atTime(today(), b)) return false;
+    if ((lsGet(SDNUDGE) || '').split('|')[0] === key(today())) return false;
+    return tasksOn(key(today())).some(function (t) { return !t.Done; });
+  }
+  function sdNudgeSheet() {
+    var roll = Math.random() < 0.5;
+    lsSet(SDNUDGE, key(today()) + '|' + (roll ? 'shown' : 'skip'));
+    if (!roll) return false;
+    var pool = someday.slice(), ideas = [];
+    while (pool.length && ideas.length < 3) ideas.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+    var html = '<h2>💭 From your Someday list</h2><p class="muted">Feel like doing one of these today?</p><div class="opts">' +
+      ideas.map(function (it, i) {
+        return '<button type="button" class="opt" data-i="' + i + '"><span class="oe">' + cat(it.Category).emoji + '</span><span class="ol">' + esc(truncate(it.Title, 60)) + '</span></button>';
+      }).join('') +
+      '<button type="button" class="opt" data-v="all"><span class="oe">📂</span><span class="ol">Open Someday</span></button>' +
+      '<button type="button" class="opt" data-v="no"><span class="oe">👍</span><span class="ol">Not today</span></button></div>';
+    openSheet(html, function (s) {
+      s.querySelectorAll('.opt').forEach(function (b) {
+        b.onclick = function () {
+          if (b.dataset.v === 'all') { somedaySheet(); return; }
+          closeSheet();
+          if (b.dataset.v === 'no') return;
+          var it = sdFind(ideas[+b.dataset.i].Id);
+          if (it) setTimeout(function () { sdPlanTo(it, key(today())); }, 350);
+        };
+      });
+    });
+    return true;
+  }
+
   // Weekly recap: done tasks of the week starting on `mon`.
   function weekStats(mon) {
     var total = 0, days = [], cats = {};
@@ -2997,7 +3032,8 @@
     }
     if (wrapDue()) { wrapSheet(); return; }
     var mon = recapDue();
-    if (mon && weekStats(mon).total) { lsSet(RECAPSHOWN, key(mon)); recapSheet(mon); }
+    if (mon && weekStats(mon).total) { lsSet(RECAPSHOWN, key(mon)); recapSheet(mon); return; }
+    if (sdNudgeDue()) sdNudgeSheet();
   }
 
   // A random code that identifies this phone to the server. Smart add uses it for the daily allowance.
