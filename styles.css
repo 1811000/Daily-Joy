@@ -497,6 +497,8 @@ html[data-theme="dark"] .toast button { color: #c2185b; }
 }
 .field:focus { border-color: var(--accent); }
 textarea.field { resize: vertical; min-height: 84px; }
+.opt:disabled { opacity: .55; }
+#impText { font-size: 16px; word-break: break-all; min-height: 70px; }
 .row { display: flex; gap: 8px; align-items: center; }
 .row > * { flex: 1; min-width: 0; }
 .row > .field { box-sizing: border-box; }

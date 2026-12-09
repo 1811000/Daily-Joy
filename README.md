@@ -32,7 +32,7 @@ A free to-do app and reminder that installs on your iPhone Home Screen. No App S
 - **Coming up.** See all your future tasks in one list from Menu > Coming up.
 - **Recently removed.** Deleted tasks are kept for 30 days. Bring them back from Menu > Recently removed, even if you missed the Undo button.
 - **Tidy list.** Finished tasks sit in a "Done" section you can fold away with one tap, and an add bar slides up at the bottom when you scroll down a long day.
-- **Your data, your phone.** Light and dark themes, a voice language option, calendar sharing, and export/import of a `.json` backup (it also carries your level, badges and theme).
+- **Your data, your phone.** Light and dark themes, a voice language option, calendar sharing, and easy backup and move: copy a backup code, share a transfer link or save a `.json` file (it also carries your level, badges and theme). Export and Import sit right in the main menu, and a preview shows what will be added before anything changes.
 
 ## Install on iPhone
 
@@ -81,7 +81,7 @@ A printable version of these steps is in [docs/Daily-Joy-iPhone-Install-Guide.pd
 | Move a task to Someday | Tap the task, then **Move to Someday**. |
 | Change the colours | Menu > Themes. |
 | See your level and badges | Tap the level bar under your name, the day's progress ring, or Menu > Your Joy. |
-| Back up or move your tasks | Menu > Backup > Export / Import. |
+| Back up or move your tasks | Menu > **Export** (Copy backup code, Share a link, or Save a file). On the other phone: Menu > **Import**, paste the code (or tap Paste from clipboard), or just open the link. A preview shows what will be added, then tap Import. |
 
 ## Someday
 
@@ -111,7 +111,7 @@ The server code is in [`push-server/`](push-server/). Follow [push-server/README
 - **Privacy:** tasks are stored on your phone only. If you turn on alerts, the server sees just the reminder titles and times for your own phone, and nothing else. Typed tasks always use the built-in parser on your phone. With Smart add on, the sentence you speak with the microphone, plus the titles and times of up to 30 of your open tasks (so it can tell when you are changing one), are sent through the server to an AI model to be understood, and are not stored. You can turn Smart add off in the menu.
 - **iPhone limits:** iOS does not allow buttons inside notifications, widgets, or vibration from web apps. Sounds play only after you have touched the screen.
 - **Updates:** when a new version is published, the app shows "A new version is ready". It also checks again whenever you come back to the app and every few minutes while it is open. Tap it to update, or use Menu > Check for updates. Your tasks stay.
-- **Moving to a new phone:** use Menu > Backup > Export, then Import on the new phone. The backup holds your tasks and repeats, your Someday ideas, your Dreams done history, and your level, badges and theme. Importing it on the new phone restores them, and never lowers your progress.
+- **Moving to a new phone:** use Menu > Export (copy the code or share the link), then Menu > Import on the new phone. Open a transfer link inside the Home Screen app; if it opens in the browser, the app offers to copy the code instead. The backup holds your tasks and repeats, your Someday ideas, your Dreams done history, and your level, badges and theme. Importing it on the new phone restores them, and never lowers your progress.
 
 ## For the developer
 
@@ -130,7 +130,7 @@ docs/                 install guide pictures and PDF
 ```
 
 - **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
-- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26bi` to `dailyjoy-v26bj`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
+- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26bj` to `dailyjoy-v26bk`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
 - **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
 
 ---

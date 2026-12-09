@@ -1220,8 +1220,180 @@
       applyPalette(palSaved()); applyTheme(savedTheme() || (sysDark.matches ? 'dark' : 'light'));
     };
   }
+  function backupList() { return tasks.concat(someday.map(sdExport), somedayDone.map(dnExport), [profileExport(), seriesExport()]); }
+
+  // ----- Backup as text: a code (DJ2.… gzip, or DJ1.… plain) that can be pasted into WhatsApp / Notes, or put in a link -----
+  function bytesToB64u(u8) {
+    var s = '', i;
+    for (i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function b64uToBytes(t) {
+    t = t.replace(/-/g, '+').replace(/_/g, '/');
+    while (t.length % 4) t += '=';
+    var s = atob(t), u = new Uint8Array(s.length), i;
+    for (i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+    return u;
+  }
+  function pipeBytes(u8, stream) {
+    return new Response(new Blob([u8]).stream().pipeThrough(stream)).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+  }
+  function makeBackupCode() {
+    return Promise.resolve().then(function () {
+      var u8 = new TextEncoder().encode(JSON.stringify(backupList()));
+      if (window.CompressionStream && window.Response && Blob.prototype.stream) {
+        return pipeBytes(u8, new CompressionStream('gzip')).then(function (z) { return 'DJ2.' + bytesToB64u(z); })
+          .catch(function () { return 'DJ1.' + bytesToB64u(u8); });
+      }
+      return 'DJ1.' + bytesToB64u(u8);
+    });
+  }
+  function backupLink(code) { return location.origin + location.pathname + '#import=' + code; }
+  // Text (a .json file's content, a backup code or a link containing one) → the list of items. Rejects with a friendly message.
+  function decodeBackup(text) {
+    return Promise.resolve().then(function () {
+      text = String(text || '').replace(/^\uFEFF/, '').trim();
+      var m = /DJ([12])\.([A-Za-z0-9_-]+)/.exec(text), bad = 'That doesn’t look like a Daily Joy backup 🤔';
+      if (text.charAt(0) === '[') {
+        try { return JSON.parse(text); } catch (e) { throw new Error(bad); }
+      }
+      if (!m) throw new Error(bad);
+      var cut = 'That backup code looks cut off. Copy it again 🤔', bytes;
+      try { bytes = b64uToBytes(m[2]); } catch (e) { throw new Error(cut); }
+      if (m[1] === '1') {
+        try { return JSON.parse(new TextDecoder().decode(bytes)); } catch (e) { throw new Error(cut); }
+      }
+      if (!window.DecompressionStream || !window.Response || !Blob.prototype.stream) throw new Error('This phone can’t read that code. Use the file instead 🤔');
+      return pipeBytes(bytes, new DecompressionStream('gzip')).then(function (u8) { return JSON.parse(new TextDecoder().decode(u8)); })
+        .catch(function () { throw new Error(cut); });
+    }).then(function (data) {
+      if (!Array.isArray(data) || data.length > 20000) throw new Error('That doesn’t look like a Daily Joy backup 🤔');
+      return data;
+    });
+  }
+  function copyText(text) {
+    function fallback() {
+      var ta = document.createElement('textarea'), ok = false;
+      ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+      document.body.appendChild(ta); ta.focus(); ta.select();
+      try { ta.setSelectionRange(0, text.length); ok = document.execCommand('copy'); } catch (e) {}
+      ta.remove();
+      return ok;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return fallback(); });
+    }
+    return Promise.resolve(fallback());
+  }
+  function isInstalled() { return !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)); }
+
+  function exportSheet() {
+    var html = '<h2>📤 Export</h2><p class="muted">Send it to yourself on WhatsApp or Notes, then open <b>Import</b> on the other phone. The file is for the Daily Joy PC app (<b>%APPDATA%\\DailyTasks\\tasks.json</b>).</p>' +
+      '<div class="opts">' +
+      '<button type="button" class="opt" data-v="code" disabled><span class="oe">📋</span><span class="ol">Copy backup code</span><span class="os" id="exInfo">Preparing…</span></button>' +
+      '<button type="button" class="opt" data-v="link" disabled><span class="oe">🔗</span><span class="ol">Share a link</span><span class="os">Opens and imports</span></button>' +
+      '<button type="button" class="opt" data-v="file"><span class="oe">💾</span><span class="ol">Save a file</span><span class="os">.json backup</span></button></div>' +
+      '<div class="sheet-actions"><button type="button" class="btn soft" id="exBack">‹ Settings</button></div>';
+    openSheet(html, function (s) {
+      var code = '';
+      $('exBack').onclick = menuSheet;
+      makeBackupCode().then(function (c) {
+        code = c;
+        if (!$('exInfo')) return;   // the sheet was closed meanwhile
+        $('exInfo').textContent = (c.length < 1000 ? c.length + ' characters' : (c.length / 1024).toFixed(1) + ' KB');
+        s.querySelectorAll('.opt[disabled]').forEach(function (b) { b.disabled = false; });
+      });
+      s.querySelectorAll('.opt').forEach(function (b) {
+        b.onclick = function () {
+          var v = b.dataset.v;
+          if (v === 'file') { closeSheet(); exportTasks(); return; }
+          if (!code) return;
+          if (v === 'code') {
+            copyText(code).then(function (ok) { closeSheet(); say(ok ? 'Backup code copied. Paste it in Import on the other phone 📋' : 'Could not copy. Use the file instead', null, 3500); });
+            return;
+          }
+          var link = backupLink(code);
+          if (navigator.share) {
+            navigator.share({ title: 'Daily Joy backup', text: 'Open this link on your phone to import my Daily Joy tasks:', url: link }).catch(function () {});
+            return;
+          }
+          copyText(link).then(function (ok) { closeSheet(); say(ok ? 'Link copied. Send it, and tap it on the other phone 🔗' : 'Could not copy the link. Copy the code instead', null, 3500); });
+        };
+      });
+    });
+  }
+
+  // What is inside a backup, and the choice to import it.
+  function importPreview(data, fromLink) {
+    var nT = 0, nNew = 0, nSd = 0, nDone = 0, nRep = 0, prof = false;
+    data.forEach(function (raw) {
+      if (!raw || typeof raw !== 'object') return;
+      if (raw.Profile && typeof raw.Profile === 'object') { prof = true; return; }
+      if (raw.Id === 'dj-repeats') { nRep = raw.Repeats && typeof raw.Repeats === 'object' ? Object.keys(raw.Repeats).length : 0; return; }
+      if (raw.Someday === true && raw.Done === true) { nDone++; return; }
+      if (raw.Someday === true) { nSd++; return; }
+      nT++;
+      if (!(raw.Id && find(raw.Id))) nNew++;
+    });
+    if (!nT && !nSd && !nDone && !prof && !nRep) { say('That backup is empty 🤔'); return; }
+    var rows = [];
+    if (nT) rows.push('<span>📅 ' + plural(nT, 'task') + ' · ' + nNew + ' new, ' + (nT - nNew) + ' already here</span>');
+    if (nSd) rows.push('<span>💭 ' + plural(nSd, 'Someday idea') + '</span>');
+    if (nDone) rows.push('<span>🏆 ' + plural(nDone, 'dream') + ' done</span>');
+    if (nRep) rows.push('<span>🔁 ' + plural(nRep, 'repeat') + '</span>');
+    if (prof) rows.push('<span>🌟 Level, badges and theme</span>');
+    var browser = fromLink && !isInstalled();
+    var html = '<h2>📥 Import this backup?</h2><div class="recap"><div class="recap-row">' + rows.join('') + '</div></div>' +
+      '<p class="muted">Nothing is deleted. Tasks that are already here are updated, and you can undo it right after.</p>' +
+      (browser ? '<p class="muted">You opened this link in the browser, not in the Daily Joy app on your Home Screen. They keep separate tasks. To import into the app, copy the code and paste it in the app’s Import.</p>' +
+        '<div class="opts"><button type="button" class="opt" data-v="copy"><span class="oe">📋</span><span class="ol">Copy code for the app</span></button></div>' : '') +
+      '<div class="sheet-actions"><button type="button" class="btn soft" id="ipNo">Cancel</button><button type="button" class="btn primary" id="ipGo">Import' + (browser ? ' here' : '') + '</button></div>';
+    openSheet(html, function (s) {
+      $('ipNo').onclick = closeSheet;
+      $('ipGo').onclick = function () { closeSheet(); setTimeout(function () { importData(data); }, 300); };
+      var cp = s.querySelector('.opt[data-v="copy"]');
+      if (cp) cp.onclick = function () {
+        makeBackupCode().then(copyText).then(function (ok) { say(ok ? 'Code copied. Paste it in the app’s Import 📋' : 'Could not copy', null, 3500); });
+      };
+    });
+  }
+  function importText(text, fromLink) {
+    decodeBackup(text).then(function (data) { importPreview(data, fromLink); }, function (e) { say(e && e.message ? e.message : 'That doesn’t look like a Daily Joy backup 🤔', null, 3500); });
+  }
+  function importSheet() {
+    var html = '<h2>📥 Import</h2><p class="muted">Paste a backup code or link, or choose a backup file. The PC app’s <b>tasks.json</b> works too.</p>' +
+      '<textarea class="field" id="impText" rows="3" placeholder="Paste a backup code or link here" aria-label="Backup code or link" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>' +
+      '<div class="opts"><button type="button" class="opt" data-v="clip"><span class="oe">📋</span><span class="ol">Paste from clipboard</span></button>' +
+      '<button type="button" class="opt" data-v="file"><span class="oe">📁</span><span class="ol">Choose a file</span></button></div>' +
+      '<div class="sheet-actions"><button type="button" class="btn soft" id="imBack">‹ Settings</button><button type="button" class="btn primary" id="imGo">Import</button></div>';
+    openSheet(html, function (s) {
+      var box = $('impText');
+      $('imBack').onclick = menuSheet;
+      $('imGo').onclick = function () {
+        if (!box.value.trim()) { say('Paste a backup code or link first 📋'); return; }
+        importText(box.value);
+      };
+      s.querySelector('.opt[data-v="file"]').onclick = function () { $('importFile').click(); closeSheet(); };   // the click must happen inside the tap
+      s.querySelector('.opt[data-v="clip"]').onclick = function () {
+        if (!navigator.clipboard || !navigator.clipboard.readText) { say('Long-press the box and choose Paste 📋'); try { box.focus(); } catch (e) {} return; }
+        navigator.clipboard.readText().then(function (t) {
+          if (!String(t).trim()) { say('The clipboard is empty 🤔'); return; }
+          box.value = t; importText(t);
+        }, function () { say('Long-press the box and choose Paste 📋'); try { box.focus(); } catch (e) {} });
+      };
+    });
+  }
+  // A backup link opened on this phone: #import=DJ2.…  It waits for the splash, then shows the preview.
+  var pendingImport = '';
+  function takeImportHash() {
+    var m = /^#import=(DJ[12]\.[A-Za-z0-9_-]+)$/.exec(location.hash);
+    if (!m) return;
+    pendingImport = m[1];
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  }
+
   function exportTasks() {
-    var json = JSON.stringify(tasks.concat(someday.map(sdExport), somedayDone.map(dnExport), [profileExport(), seriesExport()]), null, 2);
+    var json = JSON.stringify(backupList(), null, 2);
     var name = 'daily-joy-tasks-' + key(today()) + '.json';
     var file;
     try { file = new File([json], name, { type: 'application/json' }); } catch (e) { file = null; }
@@ -1238,13 +1410,11 @@
   function importTasks(file) {
     if (file && file.size > 5 * 1024 * 1024) { say('That file is too big for a Daily Joy backup 🤔'); return; }
     var r = new FileReader();
-    r.onload = function () {
-      var data;
-      try {
-        var text = String(r.result).replace(/^\uFEFF/, '');
-        data = JSON.parse(text);
-        if (!Array.isArray(data) || data.length > 20000) throw new Error('not a list');
-      } catch (e) { say('That file doesn’t look like a task list 🤔'); return; }
+    r.onload = function () { importText(String(r.result)); };
+    r.readAsText(file);
+  }
+  function importData(data) {
+    {
       var added = 0, updated = 0, skipped = 0, badDay = 0, sdAdded = 0, sdDoneAdded = false, profile = null;
       var sdBefore = JSON.stringify(someday), sdDoneBefore = JSON.stringify(somedayDone), got = {};
       var undo = withUndo('', function () {
@@ -1295,8 +1465,7 @@
       var undoAll = function () { undo(); undoSd(); };
       if (profile) { var undoProfile = applyProfile(profile); undoAll = function () { undo(); undoSd(); undoProfile(); }; }
       say('Imported: ' + added + ' new, ' + updated + ' updated' + (sdAdded ? ', ' + sdAdded + ' someday' : '') + (skipped ? ', ' + skipped + ' already there' : '') + (profile ? ' · level & theme' : '') + (badDay ? ' · ' + badDay + ' had no valid day, put on today' : '') + ' 📥', undoAll);
-    };
-    r.readAsText(file);
+    }
   }
 
   // ---------- Toast ----------
@@ -2007,8 +2176,8 @@
       case 'brief': return [a, '☀️', 'Morning briefing', lsGet(BRIEF) ? timeDisp(lsGet(BRIEF)) : 'Off'];
       case 'wrap': return [a, '🌙', 'Evening wrap-up', lsGet(WRAP) ? timeDisp(lsGet(WRAP)) : 'Off'];
       case 'testsound': return [a, '🔊', 'Test alarm sound', 'Plays a chime'];
-      case 'export': return [a, '📤', 'Export tasks', 'Save a .json backup'];
-      case 'import': return [a, '📥', 'Import tasks', 'From a backup or the PC app'];
+      case 'export': return [a, '📤', 'Export', 'Code, link or file'];
+      case 'import': return [a, '📥', 'Import', 'Paste a code or pick a file'];
       case 'name': return [a, '👋', 'Your name', myName() || 'Not set'];
       case 'lang': return [a, '🎙️', 'Voice language', langName()];
       case 'tour': return [a, '🧭', 'Welcome tour', 'See the basics'];
@@ -2140,7 +2309,8 @@
       optSection('Appearance', ['palette']) +
       optSection('Quick actions', ['upcoming', 'search', 'today', 'move', 'trash', 'someday']) +
       optSection('Your progress', ['recap', 'joy']) +
-      optSection('Preferences', ['smart', 'reminders', 'backup', 'update', 'more']) +
+      optSection('Preferences', ['smart', 'reminders', 'update', 'more']) +
+      optSection('Backup &amp; move to another phone', ['export', 'import']) +
       '</div><p class="muted">Smart add sends only the sentence you typed or said to the Daily Joy server, which turns it into tasks. Turn it off to use the built-in parser only.</p>';
     openSheet(html, bindOpts);
   }
@@ -2167,7 +2337,7 @@
       }).catch(function () { say('Could not check right now, try again later'); });
       return;
     }
-    if (a === 'import') { $('importFile').click(); closeSheet(); return; } // click must happen inside the tap
+    if (a === 'import') { importSheet(); return; }
     if (a === 'push') { if (pushOn) disablePush(); else enablePush(); closeSheet(); return; } // permission prompt must be inside the tap
     if (a === 'testsound') {
       unlockAudio.skipDance = true; unlockAudio(); unlockAudio.skipDance = false;
@@ -2185,7 +2355,7 @@
         say(alarmOn ? 'In-app alarm on 🔔' : 'In-app alarm off 🔕');
         if (alarmOn) checkAlarms();
       }
-      else if (a === 'export') exportTasks();
+      else if (a === 'export') exportSheet();
       else if (a === 'lang') langSheet();
       else if (a === 'name') nameSheet();
       else if (a === 'tour') welcomeSheet();
@@ -3097,6 +3267,7 @@
       if (tasks.length || myName()) lsSet(WELCOMED, '1');
       else { welcomeSheet(); return; }
     }
+    if (pendingImport) { var pi = pendingImport; pendingImport = ''; importText(pi, true); return; }
     if (pendingCard) { var pc = pendingCard; pendingCard = ''; if (pc === 'brief') briefSheet(); else wrapSheet(true); return; }
     if (briefDue()) { briefSheet(); return; }
     if (wrapDue()) { wrapSheet(); return; }
@@ -3427,5 +3598,7 @@
   fillRepeats();
   render();
   checkAlarms();
+  takeImportHash();   // opened from a backup link
+  window.addEventListener('hashchange', function () { takeImportHash(); if (pendingImport && !$('sheet').hidden) closeSheet(); setTimeout(autoPrompts, 400); });
   setTimeout(autoPrompts, 2600);   // after the splash has gone
 })();
