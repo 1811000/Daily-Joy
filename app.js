@@ -148,6 +148,14 @@
     var p = s.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2]);
     return d.getFullYear() === +p[0] && d.getMonth() === +p[1] - 1 && d.getDate() === +p[2];
   }
+  // A task's little checklist: up to 30 items of {T: text, D: ticked}.
+  function normItems(a) {
+    if (!Array.isArray(a)) return [];
+    return a.slice(0, 30).map(function (x) {
+      var tx = String((x && x.T) || '').trim().slice(0, 100);
+      return tx ? { T: tx, D: !!(x && x.D) } : null;
+    }).filter(Boolean);
+  }
   function normalize(t) {
     var sid = t.Series ? String(t.Series) : '';
     return {
@@ -163,7 +171,8 @@
       Created: +t.Created || nowTicks(),
       Category: cat(t.Category).key,
       Top: !!t.Top,       // pinned to the top of its day (max 3)
-      Nag: !!t.Nag        // keeps reminding every 5-10 minutes until it is done
+      Nag: !!t.Nag,       // keeps reminding every 5-10 minutes until it is done
+      Items: normItems(t.Items)
     };
   }
   function load() {
@@ -193,7 +202,16 @@
   var somedayDone = loadSdDone();
   var view = today();
   var filter = 'all', catFilter = null;
-  var newCat = 'general', newPrio = 1, newTime = '', newRepeat = '';
+  var newCat = 'general', newPrio = 1, newTime = '', newRepeat = '', newDay = '';
+  // The quick day chips under the add bar: the day they stand for (null when none is picked).
+  function dayChipDate() {
+    var t = today();
+    if (newDay === 'tonight') return t;
+    if (newDay === 'tomorrow') return addDays(t, 1);
+    if (newDay === 'weekend') return t.getDay() === 0 ? t : nextWeekday(t, 6);
+    return null;
+  }
+  function dayChipTime() { return newDay === 'tonight' && new Date().getHours() < 20 ? '20:00' : ''; }
 
   // ---------- Repeats ----------
   function nextOccurrence(rule, from, anchor) {
@@ -392,6 +410,10 @@
     if (t.Time) meta += '<span class="tag" style="--tc:' + (isLate ? '#ef4444' : '#7a6e8e') + '">' + (isLate ? '⏰ ' : '🕒 ') + timeDisp(t.Time) + '</span>';
     if (t.Priority !== 1) meta += '<span class="tag" style="--tc:' + p.color + '">' + p.emoji + ' ' + p.name + '</span>';
     if (t.Repeat) meta += '<span class="tag" style="--tc:#7a6e8e">🔁 ' + REPEAT[t.Repeat].name + '</span>';
+    if (t.Items && t.Items.length) {
+      var itDone = t.Items.filter(function (x) { return x.D; }).length;
+      meta += '<span class="tag" style="--tc:' + (itDone === t.Items.length ? '#22c55e' : '#7a6e8e') + '">☑️ ' + itDone + '/' + t.Items.length + '</span>';
+    }
     meta += '<span class="tag" style="--tc:' + c.color + '">' + c.name + '</span>';
     return '<article class="task' + (t.Done ? ' done' : '') + '" data-id="' + t.Id + '" style="--cc:' + c.color + '">' +
       '<button type="button" class="check" aria-label="' + (t.Done ? 'Mark not done' : 'Mark done') + '"></button>' +
@@ -441,6 +463,7 @@
     $('timeLabel').textContent = newTime ? '🕒 ' + timeDisp(newTime) : '🕒 Add time';
     $('newTime').value = newTime;
     $('timeClear').hidden = !newTime;
+    document.querySelectorAll('#dayChips .chip').forEach(function (b) { b.classList.toggle('on', b.dataset.day === newDay); });
   }
 
   // ---------- Actions ----------
@@ -451,6 +474,8 @@
     input.value = '';
     if (addByVoice(text, true) === false) input.value = text;          // nothing added: keep what was typed. Typed text always uses the built-in parser (dates, priority, several tasks); only the mic uses Smart add (AI), to save the daily limit
     newTime = '';
+    if (newDay && input.value === text) return;   // nothing was added: keep the day chip
+    newDay = ''; renderAddChips();
   }
   // Adds a task (and, when a repeat is chosen, starts its series and creates the coming ones).
   function createTask(title, date, time, rule, prio, cat) {
@@ -684,7 +709,7 @@
       if (p.empty) return;                 // only a day or a time ("tomorrow", "at 6pm"): no task name
       if (p.badDate) notes.push('there is no ' + p.badDate + ', so check the day');
       if (p.badTime) notes.push('“' + p.badTime + '” is not a real time, so set it in the task');
-      var when = p.date || view, time = p.time || newTime;
+      var when = p.date || dayChipDate() || view, time = p.time || newTime || (p.date ? '' : dayChipTime());
       if (wd !== null) when = nextWeekday(today(), wd);
       var prio = p.priority !== null ? p.priority : newPrio;
       var cat = newCat === 'general' && p.category ? p.category : newCat;
@@ -692,7 +717,7 @@
       added.push({ p: p, when: when, time: time, rule: rule, prio: prio, cat: cat });
     });
     if (!added.length) { say(notes.length ? cap(notes[0]) + ' 🤔' : 'What should I add? Try “Gym at 6pm tomorrow” ✨', null, 5000); return false; }
-    newRepeat = ''; newTime = '';
+    newRepeat = ''; newTime = ''; newDay = '';
     if (filter === 'done') filter = 'all';
     if (catFilter) catFilter = null;
     render();
@@ -738,7 +763,7 @@
     if (!text) return;
     if (somedayIntent(text)) { addByVoice(text, typed); return; }   // "someday …" never needs the AI
     if (!smartOn() || smartDown || !PUSH_SERVER || navigator.onLine === false || text.length < 4 || smartBusy) { addByVoice(text, typed); return; }
-    var snap = { cat: newCat, prio: newPrio, time: newTime, rep: newRepeat, day: view };
+    var snap = { cat: newCat, prio: newPrio, time: newTime || dayChipTime(), rep: newRepeat, day: dayChipDate() || view, chip: newDay };
     var toast = $('toast');
     function fallback(msg) {
       toast.classList.remove('show'); smartBusy = false;
@@ -853,7 +878,7 @@
           createTask(t.title, d, t.time || snap.time, rule, p, c);
           added.push(t.title);
         });
-        newRepeat = ''; newTime = '';
+        newRepeat = ''; newTime = ''; newDay = '';
         if (filter === 'done') filter = 'all';
         if (catFilter) catFilter = null;
         closeSheet(); render();
@@ -2201,6 +2226,7 @@
       case 'move': return [a, '➡️', 'Move unfinished to tomorrow', ''];
       case 'trash': return [a, '♻️', 'Recently removed', trashCount() ? trashCount() + (trashCount() === 1 ? ' task' : ' tasks') : 'Get tasks back'];
       case 'recap': return [a, '📊', 'Weekly recap', 'See your week'];
+      case 'monthly': return [a, '🗓️', 'Monthly recap', 'Your month, as a picture'];
       case 'joy': return [a, '🌟', 'Your Joy', 'Level ' + levelOf(game.xp) + ' · ' + Object.keys(game.badges).length + ' badges'];
       case 'smart': return [a, '✨', 'Smart add (AI)', smartOn() ? 'On' : 'Off'];
       case 'reminders': return [a, '🔔', 'Reminders', 'Alarm ' + (alarmOn ? 'on' : 'off') + ' · Alerts ' + (pushOn ? 'on' : 'off')];
@@ -2343,7 +2369,7 @@
     var html = '<h2>⚙️ Settings</h2><div class="opts">' +
       optSection('Appearance', ['palette']) +
       optSection('Quick actions', ['upcoming', 'search', 'today', 'move', 'trash', 'someday']) +
-      optSection('Your progress', ['recap', 'joy']) +
+      optSection('Your progress', ['recap', 'monthly', 'joy']) +
       optSection('Preferences', ['smart', 'reminders', 'update', 'more']) +
       optSection('Backup &amp; move to another phone', ['export', 'import']) +
       '</div><p class="muted">Smart add sends only the sentence you typed or said to the Daily Joy server, which turns it into tasks. Turn it off to use the built-in parser only.</p>';
@@ -2396,6 +2422,7 @@
       else if (a === 'tour') welcomeSheet();
       else if (a === 'brief' || a === 'wrap') timeSheet(a);
       else if (a === 'recap') recapSheet();
+      else if (a === 'monthly') monthSheet();
       else if (a === 'joy') joySheet();
       else if (a === 'smart') {
         lsSet(SMART, smartOn() ? '0' : '1'); smartDown = false;
@@ -2432,7 +2459,8 @@
 
   function editSheet(id) {
     var t = find(id); if (!t) return;
-    var d = { Date: t.Date, Time: t.Time, Priority: t.Priority, Category: t.Category, Repeat: t.Repeat, Top: t.Top, Nag: t.Nag };
+    var d = { Date: t.Date, Time: t.Time, Priority: t.Priority, Category: t.Category, Repeat: t.Repeat, Top: t.Top, Nag: t.Nag,
+      Items: (t.Items || []).map(function (x) { return { T: x.T, D: x.D }; }) };
     var tk = key(today()), tmk = key(addDays(today(), 1));
     var html = '<h2>Edit task</h2>' +
       '<input class="field" id="eTitle" maxlength="200" value="' + esc(t.Title) + '" aria-label="Title">' +
@@ -2459,7 +2487,13 @@
       '<p class="muted" id="eFlagNote"></p>' +
       '<h3>Category</h3><div class="seg" id="eCat">' +
         CATS.map(function (c) { return '<button type="button" data-v="' + c.key + '" style="--sc:' + c.color + '">' + c.emoji + ' ' + c.name + '</button>'; }).join('') + '</div>' +
+      '<h3>☑️ Checklist</h3><div class="cl" id="eItems"></div>' +
+      '<div class="row cl-add"><input class="field" id="eItemNew" maxlength="100" placeholder="Add a step…" enterkeyhint="done" aria-label="New checklist step">' +
+        '<button type="button" class="btn soft small" id="eItemAdd" style="flex:0 0 auto">Add</button></div>' +
       '<h3>Notes</h3><textarea class="field" id="eNotes" placeholder="Anything to remember?">' + esc(t.Notes) + '</textarea>' +
+      '<div class="seg wrap" style="margin-top:12px">' +
+        (t.Done ? '' : '<button type="button" id="eFocus">🍅 Focus timer</button>') +
+        (t.Series ? '<button type="button" id="eHabit">📅 Habit view</button>' : '') + '</div>' +
       (t.Done ? '' : '<button type="button" class="btn soft cal-btn" id="eSomeday">💭 Move to Someday</button>') +
       '<div class="sheet-actions"><button type="button" class="btn danger" id="eDel" aria-label="Delete">🗑️</button>' +
         '<button type="button" class="btn soft" id="eCancel">Cancel</button>' +
@@ -2494,6 +2528,29 @@
         addToCalendar({ Id: t.Id, Title: $('eTitle').value.trim() || t.Title, Notes: $('eNotes').value.trim(), Date: d.Date, Time: d.Time });
       };
       $('eCancel').onclick = closeSheet;
+      function drawItems() {
+        var box = $('eItems');
+        box.innerHTML = d.Items.map(function (x, i) {
+          return '<div class="cl-row' + (x.D ? ' on' : '') + '" data-i="' + i + '"><button type="button" class="cl-box" aria-label="Tick">' + (x.D ? '✓' : '') + '</button>' +
+            '<span class="cl-t">' + esc(x.T) + '</span><button type="button" class="cl-x" aria-label="Remove">✕</button></div>';
+        }).join('');
+        box.querySelectorAll('.cl-row').forEach(function (r) {
+          var i = +r.dataset.i;
+          r.querySelector('.cl-box').onclick = function () { d.Items[i].D = !d.Items[i].D; drawItems(); };
+          r.querySelector('.cl-x').onclick = function () { d.Items.splice(i, 1); drawItems(); };
+        });
+        $('eItemNew').disabled = $('eItemAdd').disabled = d.Items.length >= 30;
+      }
+      function addItem() {
+        var v = $('eItemNew').value.trim();
+        if (!v || d.Items.length >= 30) return;
+        d.Items.push({ T: v.slice(0, 100), D: false }); $('eItemNew').value = ''; drawItems(); $('eItemNew').focus();
+      }
+      $('eItemAdd').onclick = addItem;
+      $('eItemNew').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); addItem(); } };
+      drawItems();
+      if ($('eFocus')) $('eFocus').onclick = function () { closeSheet(); setTimeout(function () { focusSheet(id); }, 350); };
+      if ($('eHabit')) $('eHabit').onclick = function () { closeSheet(); setTimeout(function () { habitSheet(id); }, 350); };
       if ($('eSomeday')) $('eSomeday').onclick = function () {
         // Only this one (a repeating task keeps repeating). Title, category, priority and notes come along.
         var title = $('eTitle').value.trim() || t.Title;
@@ -2517,6 +2574,9 @@
         t.Title = title; t.Notes = $('eNotes').value.replace(/\s+$/, '');
         t.Date = d.Date; t.Time = d.Time; t.Priority = d.Priority; t.Category = d.Category;
         t.Nag = !!d.Nag && !!d.Time; t.Top = !!d.Top;
+        var pend = $('eItemNew').value.trim();   // a step typed but not yet added still counts
+        if (pend && d.Items.length < 30) d.Items.push({ T: pend.slice(0, 100), D: false });
+        t.Items = normItems(d.Items);
         var topMsg = '';
         if (t.Top) {   // only three can be pinned per day
           var pinned = tasksOn(t.Date).filter(function (x) { return x !== t && x.Top && !x.Done; });
@@ -3290,6 +3350,216 @@
     return lsGet(RECAPSHOWN) === key(mon) ? null : mon;
   }
 
+  // ---------- Focus timer: a countdown for one task, with a chime and bonus XP at the end ----------
+  var FOCUSKEY = 'dailyjoy.focus', focusMins = 25, focusOpen = false, focusIv = 0;
+  var focusRun = (function () {
+    try { var o = JSON.parse(lsGet(FOCUSKEY) || 'null'); if (o && o.end && o.mins) return o; } catch (e) {}
+    return null;
+  })();
+  function mmss(ms) { var s = Math.max(0, Math.ceil(ms / 1000)); return pad(Math.floor(s / 60)) + ':' + pad(s % 60); }
+  function checkFocus() {
+    if (!focusRun || !game || Date.now() < focusRun.end) return;
+    var run = focusRun, bonus = Math.max(5, Math.round(run.mins / 25 * 10));
+    focusRun = null; lsSet(FOCUSKEY, '');
+    var before = levelOf(game.xp);
+    game.xp += bonus; saveGame();
+    var after = levelOf(game.xp);
+    chime();
+    if ($('fcTime')) closeSheet();
+    var extra = after > before ? ' · ⬆️ Level ' + after + '!' : '';
+    say('🍅 Focus done: ' + run.mins + ' min on “' + truncate(run.title, 30) + '” · +' + bonus + ' XP' + extra, null, 6000);
+    if (after > before) { confetti(); palHop(); }
+    render();
+  }
+  function focusSheet(id) {
+    var t = find(id); if (!t) return;
+    function draw() {
+      if (focusRun) {
+        var left = focusRun.end - Date.now(), total = focusRun.mins * 60000;
+        var html = '<h2>🍅 Focus</h2><p class="muted">' + esc(truncate(focusRun.title, 60)) + '</p>' +
+          '<div class="focus-time" id="fcTime">' + mmss(left) + '</div>' +
+          '<div class="focus-bar"><i id="fcBar"></i></div>' +
+          '<p class="muted" style="text-align:center">You can close this. The timer keeps going and chimes at the end.</p>' +
+          '<div class="sheet-actions"><button type="button" class="btn danger" id="fcStop" style="flex:1">Stop</button>' +
+          '<button type="button" class="btn primary" id="fcClose">Keep going</button></div>';
+        openSheet(html, function () {
+          $('fcClose').onclick = closeSheet;
+          $('fcStop').onclick = function () { focusRun = null; lsSet(FOCUSKEY, ''); closeSheet(); say('Focus stopped'); };
+          function upd() {
+            var l = focusRun ? focusRun.end - Date.now() : 0;
+            if ($('fcTime')) $('fcTime').textContent = mmss(l);
+            if ($('fcBar')) $('fcBar').style.width = Math.min(100, Math.max(0, (1 - l / total) * 100)) + '%';
+          }
+          upd(); focusIv = setInterval(upd, 500);
+        });
+      } else {
+        var h = '<h2>🍅 Focus timer</h2><p class="muted">' + esc(truncate(t.Title, 60)) + '</p>' +
+          '<h3>How long?</h3><div class="seg" id="fcMins">' +
+          [15, 25, 45].map(function (m) { return '<button type="button" data-v="' + m + '">' + m + ' min</button>'; }).join('') + '</div>' +
+          '<p class="muted">A chime rings when time is up, and you earn bonus XP.</p>' +
+          '<div class="sheet-actions"><button type="button" class="btn soft" id="fcNo">Cancel</button>' +
+          '<button type="button" class="btn primary" id="fcGo">Start 🍅</button></div>';
+        openSheet(h, function (s) {
+          function sync() { s.querySelectorAll('#fcMins button').forEach(function (b) { b.classList.toggle('on', +b.dataset.v === focusMins); }); }
+          s.querySelectorAll('#fcMins button').forEach(function (b) { b.onclick = function () { focusMins = +b.dataset.v; sync(); }; });
+          sync();
+          $('fcNo').onclick = closeSheet;
+          $('fcGo').onclick = function () {
+            unlockAudio();   // we are inside a tap, so the chime may play later
+            focusRun = { id: t.Id, title: t.Title, mins: focusMins, end: Date.now() + focusMins * 60000 };
+            lsSet(FOCUSKEY, JSON.stringify(focusRun));
+            closeSheet();
+            setTimeout(function () { draw(); }, 350);
+          };
+        });
+      }
+      focusOpen = true;
+      sheetClose = function () { focusOpen = false; clearInterval(focusIv); };
+    }
+    draw();
+  }
+  setInterval(checkFocus, 1000);
+  window.addEventListener('focus', checkFocus);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) checkFocus(); });
+
+  // ---------- Habit view: a calendar of the days a repeating task was done ----------
+  function habitSheet(id) {
+    var t = find(id); if (!t || !t.Series) return;
+    var list = tasks.filter(function (x) { return x.Series === t.Series; }), byDay = {};
+    list.forEach(function (x) { byDay[x.Date] = x; });
+    var tk = key(today()), start = addDays(mondayOf(today()), -49);   // 8 weeks, the week starting Saturday
+    var cells = '', hdr = '';
+    for (var w = 0; w < 7; w++) hdr += '<span>' + WD[(6 + w) % 7].slice(0, 2) + '</span>';
+    for (var i = 0; i < 56; i++) {
+      var d = addDays(start, i), k = key(d), x = byDay[k], st = k > tk ? 'future' : x ? (x.Done ? 'done' : 'miss') : 'none';
+      if (x && !x.Done && k === tk) st = 'now';
+      cells += '<i class="hb ' + st + (k === tk ? ' today' : '') + '" title="' + esc(shortDate(d)) + '"></i>';
+    }
+    var past = list.filter(function (x) { return x.Date <= tk; }).sort(function (a, b) { return a.Date < b.Date ? -1 : 1; });
+    var doneN = past.filter(function (x) { return x.Done; }).length, best = 0, run = 0, cur = 0;
+    past.forEach(function (x) { if (x.Done) { run++; if (run > best) best = run; } else run = 0; });
+    var tail = past.slice();
+    if (tail.length && !tail[tail.length - 1].Done && tail[tail.length - 1].Date === tk) tail.pop();   // today is still open
+    for (var j = tail.length - 1; j >= 0 && tail[j].Done; j--) cur++;
+    var html = '<h2>📅 Habit view</h2><p class="muted">' + esc(truncate(t.Title, 60)) + (t.Repeat ? ' · 🔁 ' + REPEAT[t.Repeat].name : '') + '</p>' +
+      '<div class="habit"><div class="hb-head">' + hdr + '</div><div class="hb-grid">' + cells + '</div></div>' +
+      '<p class="muted hb-key"><i class="hb done"></i> done &nbsp; <i class="hb miss"></i> missed &nbsp; <i class="hb none"></i> not planned</p>' +
+      '<div class="recap-row"><span>🔥 Current streak: <b>' + plural(cur, 'time') + ' in a row</b></span>' +
+      '<span>🏆 Best streak: <b>' + plural(best, 'time') + '</b></span>' +
+      '<span>✅ Done in total: <b>' + doneN + ' of ' + past.length + '</b></span></div>' +
+      '<div class="sheet-actions"><button type="button" class="btn primary" id="hbOk">Close</button></div>';
+    openSheet(html, function () { $('hbOk').onclick = closeSheet; });
+  }
+
+  // ---------- Monthly recap: a colourful card for the month, saveable as a picture ----------
+  var MONSHOWN = 'dailyjoy.monthShown', MONL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function monthStats(y, m) {
+    var n = new Date(y, m + 1, 0).getDate(), total = 0, best = null, cats = {}, streak = 0, run = 0;
+    for (var i = 1; i <= n; i++) {
+      var d = new Date(y, m, i), list = tasksOn(key(d)), done = list.filter(function (t) { return t.Done; });
+      total += done.length;
+      if (done.length && (!best || done.length > best.n)) best = { d: d, n: done.length };
+      done.forEach(function (t) { cats[t.Category] = (cats[t.Category] || 0) + 1; });
+      if (allDone(list)) { run++; if (run > streak) streak = run; } else run = 0;
+    }
+    var fav = Object.keys(cats).sort(function (a, b) { return cats[b] - cats[a]; })[0];
+    return { total: total, best: best, fav: fav ? cat(fav) : null, streak: streak };
+  }
+  function monthLines(y, m, st) {
+    var out = [];
+    if (st.best) out.push(['🏆', 'Best day: ' + WD[st.best.d.getDay()] + ' ' + st.best.d.getDate() + ' (' + st.best.n + ' done)']);
+    if (st.streak >= 2) out.push(['🔥', 'Longest streak: ' + st.streak + ' perfect days']);
+    if (st.fav) out.push([st.fav.emoji, 'Top category: ' + st.fav.name]);
+    return out;
+  }
+  function monthImage(y, m, st) {
+    var c = document.createElement('canvas'); c.width = 1080; c.height = 1350;
+    var g = c.getContext('2d'), cs = getComputedStyle(document.documentElement);
+    var a1 = cs.getPropertyValue('--accent').trim() || '#ff6f7d', a2 = cs.getPropertyValue('--accent2').trim() || '#ffa743';
+    var grad = g.createLinearGradient(0, 0, 1080, 1350); grad.addColorStop(0, a1); grad.addColorStop(1, a2);
+    g.fillStyle = grad; g.fillRect(0, 0, 1080, 1350);
+    g.fillStyle = 'rgba(255,255,255,.14)';
+    [[160, 200, 220], [930, 330, 160], [880, 1150, 260], [120, 1180, 120]].forEach(function (b) { g.beginPath(); g.arc(b[0], b[1], b[2], 0, Math.PI * 2); g.fill(); });
+    g.textAlign = 'center'; g.fillStyle = '#fff';
+    var f = '-apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+    g.font = '700 54px ' + f; g.fillText('Daily Joy ✨', 540, 150);
+    g.font = '800 92px ' + f; g.fillText(MONL[m] + ' ' + y, 540, 300);
+    g.font = '900 360px ' + f; g.fillText(String(st.total), 540, 680);
+    g.font = '700 64px ' + f; g.fillText(st.total === 1 ? 'task finished' : 'tasks finished', 540, 780);
+    g.font = '600 52px ' + f;
+    monthLines(y, m, st).forEach(function (l, i) {
+      var yy = 930 + i * 120;
+      g.fillStyle = 'rgba(255,255,255,.22)';
+      g.beginPath(); if (g.roundRect) g.roundRect(120, yy - 66, 840, 96, 48); else g.rect(120, yy - 66, 840, 96); g.fill();
+      g.fillStyle = '#fff'; g.fillText(l[0] + '  ' + l[1], 540, yy);
+    });
+    g.font = '600 38px ' + f; g.fillStyle = 'rgba(255,255,255,.85)'; g.fillText('Made with Daily Joy 💖', 540, 1290);
+    return c;
+  }
+  function saveMonthImage(y, m, st) {
+    var c = monthImage(y, m, st), name = 'daily-joy-' + y + '-' + pad(m + 1) + '.png';
+    c.toBlob(function (blob) {
+      if (!blob) { say('Could not make the picture'); return; }
+      var file = null; try { file = new File([blob], name, { type: 'image/png' }); } catch (e) {}
+      if (file && navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+        navigator.share({ files: [file], title: 'My ' + MONL[m] + ' on Daily Joy' }).catch(function () {});
+        return;
+      }
+      var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+      say('Picture saved 🖼️');
+    }, 'image/png');
+  }
+  function monthSheet(y, m) {
+    var now = today();
+    if (y === undefined) { y = now.getFullYear(); m = now.getMonth(); }
+    var st = monthStats(y, m), isNow = y === now.getFullYear() && m === now.getMonth();
+    var head = st.total >= 80 ? 'What a month! 🎉' : st.total >= 30 ? 'Great month! 🌟' : st.total ? 'Every step counts 🌱' : 'A quiet month 🌙';
+    var py = m ? y : y - 1, pm = m ? m - 1 : 11, ny = m < 11 ? y : y + 1, nm = m < 11 ? m + 1 : 0;
+    var canNext = !(isNow);
+    var html = '<h2>🗓️ Your month</h2><div class="month-card">' +
+      '<div class="mc-nav"><button type="button" class="mc-arrow" id="mcPrev" aria-label="Previous month">‹</button><b>' + MONL[m] + ' ' + y + '</b>' +
+      '<button type="button" class="mc-arrow" id="mcNext" aria-label="Next month"' + (canNext ? '' : ' disabled') + '>›</button></div>' +
+      '<div class="mc-big">' + st.total + '</div><div class="mc-sub">' + (st.total === 1 ? 'task finished' : 'tasks finished') + (isNow ? ' so far' : '') + ' · ' + head + '</div>' +
+      monthLines(y, m, st).map(function (l) { return '<div class="mc-line">' + l[0] + ' ' + esc(l[1]) + '</div>'; }).join('') + '</div>' +
+      '<div class="sheet-actions"><button type="button" class="btn soft" id="mcSave">🖼️ Save / share picture</button>' +
+      '<button type="button" class="btn primary" id="mcOk">Nice! 🎈</button></div>';
+    openSheet(html, function () {
+      $('mcOk').onclick = closeSheet;
+      $('mcPrev').onclick = function () { monthSheet(py, pm); };
+      $('mcNext').onclick = function () { monthSheet(ny, nm); };
+      $('mcSave').onclick = function () { saveMonthImage(y, m, st); };
+      if (st.total && !monthSheet.quiet) setTimeout(confetti, 300);
+    });
+  }
+  // On the first days of a month, offer last month's card once (only if something was finished).
+  function monthDue() {
+    var now = new Date(); if (now.getDate() > 3) return null;
+    var pm = new Date(now.getFullYear(), now.getMonth() - 1, 1), k = pm.getFullYear() + '-' + pad(pm.getMonth() + 1);
+    if (lsGet(MONSHOWN) === k) return null;
+    return monthStats(pm.getFullYear(), pm.getMonth()).total ? pm : null;
+  }
+
+  // ---------- Sunday backup nudge ----------
+  var BACKUPNUDGE = 'dailyjoy.backupNudge';
+  function backupNudgeDue() {
+    if (!tasks.length || today().getDay() !== 0) return false;
+    return lsGet(BACKUPNUDGE) !== key(today());
+  }
+  function backupNudgeSheet() {
+    lsSet(BACKUPNUDGE, key(today()));
+    var html = '<h2>📦 Sunday backup</h2><p class="muted">Your tasks live only on this phone. Copy your backup code and keep it somewhere safe, like Notes or a message to yourself. It takes five seconds.</p>' +
+      '<div class="sheet-actions"><button type="button" class="btn soft" id="bnNo">Not now</button>' +
+      '<button type="button" class="btn primary" id="bnCopy">📋 Copy backup code</button></div>';
+    openSheet(html, function () {
+      $('bnNo').onclick = closeSheet;
+      $('bnCopy').onclick = function () {
+        makeBackupCode().then(copyText).then(function (ok) { closeSheet(); say(ok ? 'Backup code copied 📋 Paste it somewhere safe' : 'Could not copy. Try Menu > Export'); });
+      };
+    });
+  }
+
   // Shown when the app is opened (for example by tapping the evening notification), never over something else.
   // A card asked for by tapping a briefing / wrap-up notification: it waits here until nothing else is on screen.
   var pendingCard = '';
@@ -3308,6 +3578,9 @@
     if (wrapDue()) { wrapSheet(); return; }
     var mon = recapDue();
     if (mon && weekStats(mon).total) { lsSet(RECAPSHOWN, key(mon)); recapSheet(mon); return; }
+    var pm = monthDue();
+    if (pm) { lsSet(MONSHOWN, pm.getFullYear() + '-' + pad(pm.getMonth() + 1)); monthSheet(pm.getFullYear(), pm.getMonth()); return; }
+    if (backupNudgeDue()) { backupNudgeSheet(); return; }
     if (sdNudgeDue()) sdNudgeSheet();
   }
 
@@ -3407,6 +3680,11 @@
   $('newTime').addEventListener('change', function () { newTime = this.value || ''; renderAddChips(); });
   $('newTime').addEventListener('input', function () { newTime = this.value || ''; renderAddChips(); });
   $('timeClear').onclick = function () { newTime = ''; renderAddChips(); };
+  $('dayChips').addEventListener('click', function (e) {
+    var b = e.target.closest('.chip'); if (!b) return;
+    newDay = newDay === b.dataset.day ? '' : b.dataset.day;   // tap again to switch it off
+    renderAddChips();
+  });
 
   $('days').addEventListener('click', function (e) { var b = e.target.closest('.day'); if (b) setView(parseKey(b.dataset.k)); });
   $('prevWeek').onclick = function () { setView(addDays(view, -7)); };
