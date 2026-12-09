@@ -1248,25 +1248,32 @@
       return 'DJ1.' + bytesToB64u(u8);
     });
   }
-  function backupLink(code) { return location.origin + location.pathname + '#import=' + code; }
+  // The link carries just the token: base64url of the UTF-8 JSON, or of its gzip. The receiver tells them apart by the gzip header.
+  function backupLink(code) { return location.origin + location.pathname + '#import=' + code.replace(/^DJ[12]\./, ''); }
   // Text (a .json file's content, a backup code or a link containing one) → the list of items. Rejects with a friendly message.
   function decodeBackup(text) {
     return Promise.resolve().then(function () {
       text = String(text || '').replace(/^\uFEFF/, '').trim();
-      var m = /DJ([12])\.([A-Za-z0-9_-]+)/.exec(text), bad = 'That doesn’t look like a Daily Joy backup 🤔';
-      if (text.charAt(0) === '[') {
+      var bad = 'That doesn’t look like a Daily Joy backup 🤔', cut = 'That backup code looks cut off. Copy it again 🤔';
+      if (text.charAt(0) === '[' || text.charAt(0) === '{') {
         try { return JSON.parse(text); } catch (e) { throw new Error(bad); }
       }
+      // The code is: plain base64url of the UTF-8 JSON (what an outside tool can build), or the same gzipped.
+      // It may carry the app's own "DJ1." / "DJ2." tag, sit after "#import=" in a pasted link, or stand alone.
+      var m = /DJ[12]\.([A-Za-z0-9_-]+)/.exec(text) || /#import=([^\s"'<>]+)/.exec(text) || /^([A-Za-z0-9_+\/=%-]{8,})$/.exec(text);
       if (!m) throw new Error(bad);
-      var cut = 'That backup code looks cut off. Copy it again 🤔', bytes;
-      try { bytes = b64uToBytes(m[2]); } catch (e) { throw new Error(cut); }
-      if (m[1] === '1') {
-        try { return JSON.parse(new TextDecoder().decode(bytes)); } catch (e) { throw new Error(cut); }
+      var tok = m[1], bytes;
+      try { tok = decodeURIComponent(tok); } catch (e) { /* keep it as it is */ }
+      tok = tok.replace(/^DJ[12]\./, '').replace(/=+$/, '');   // standard base64 (+ and /) is fine too
+      try { bytes = b64uToBytes(tok.replace(/\+/g, '-').replace(/\//g, '_')); } catch (e) { throw new Error(cut); }
+      if (bytes.length > 1 && bytes[0] === 0x1f && bytes[1] === 0x8b) {   // gzip magic bytes: the compressed variant
+        if (!window.DecompressionStream || !window.Response || !Blob.prototype.stream) throw new Error('This phone can’t read that code. Use the file instead 🤔');
+        return pipeBytes(bytes, new DecompressionStream('gzip')).then(function (u8) { return JSON.parse(new TextDecoder().decode(u8)); })
+          .catch(function () { throw new Error(cut); });
       }
-      if (!window.DecompressionStream || !window.Response || !Blob.prototype.stream) throw new Error('This phone can’t read that code. Use the file instead 🤔');
-      return pipeBytes(bytes, new DecompressionStream('gzip')).then(function (u8) { return JSON.parse(new TextDecoder().decode(u8)); })
-        .catch(function () { throw new Error(cut); });
+      try { return JSON.parse(new TextDecoder().decode(bytes)); } catch (e) { throw new Error(/^(DJ|#import)/.test(text) || /#import=/.test(text) ? cut : bad); }
     }).then(function (data) {
+      if (data && typeof data === 'object' && !Array.isArray(data)) data = [data];   // a single task
       if (!Array.isArray(data) || data.length > 20000) throw new Error('That doesn’t look like a Daily Joy backup 🤔');
       return data;
     });
@@ -1343,7 +1350,7 @@
     if (nRep) rows.push('<span>🔁 ' + plural(nRep, 'repeat') + '</span>');
     if (prof) rows.push('<span>🌟 Level, badges and theme</span>');
     var browser = fromLink && !isInstalled();
-    var html = '<h2>📥 Import this backup?</h2><div class="recap"><div class="recap-row">' + rows.join('') + '</div></div>' +
+    var html = '<h2>📥 ' + (nT ? 'Import ' + plural(nT, 'task') + '?' : 'Import this backup?') + '</h2><div class="recap"><div class="recap-row">' + rows.join('') + '</div></div>' +
       '<p class="muted">Nothing is deleted. Tasks that are already here are updated, and you can undo it right after.</p>' +
       (browser ? '<p class="muted">You opened this link in the browser, not in the Daily Joy app on your Home Screen. They keep separate tasks. To import into the app, copy the code and paste it in the app’s Import.</p>' +
         '<div class="opts"><button type="button" class="opt" data-v="copy"><span class="oe">📋</span><span class="ol">Copy code for the app</span></button></div>' : '') +
@@ -1386,7 +1393,7 @@
   // A backup link opened on this phone: #import=DJ2.…  It waits for the splash, then shows the preview.
   var pendingImport = '';
   function takeImportHash() {
-    var m = /^#import=(DJ[12]\.[A-Za-z0-9_-]+)$/.exec(location.hash);
+    var m = /^#import=([A-Za-z0-9_+\/=%.-]+)$/.exec(location.hash);
     if (!m) return;
     pendingImport = m[1];
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
