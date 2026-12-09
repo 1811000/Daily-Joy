@@ -1332,7 +1332,7 @@
 
   // What is inside a backup, and the choice to import it.
   function importPreview(data, fromLink) {
-    var nT = 0, nNew = 0, nSd = 0, nDone = 0, nRep = 0, prof = false;
+    var nT = 0, nNew = 0, nSd = 0, nDone = 0, nRep = 0, prof = false, list = [];
     data.forEach(function (raw) {
       if (!raw || typeof raw !== 'object') return;
       if (raw.Profile && typeof raw.Profile === 'object') { prof = true; return; }
@@ -1340,7 +1340,13 @@
       if (raw.Someday === true && raw.Done === true) { nDone++; return; }
       if (raw.Someday === true) { nSd++; return; }
       nT++;
-      if (!(raw.Id && find(raw.Id))) nNew++;
+      var isNew = !(raw.Id && find(raw.Id));
+      if (isNew) nNew++;
+      if (list.length < 12) {
+        var when = validDate(raw.Date) ? friendly(parseKey(raw.Date)) : 'today';
+        list.push('<li><span class="ip-t">' + esc(String(raw.Title || 'Untitled').trim().slice(0, 80)) + '</span><span class="ip-d">' +
+          esc(when + (/^([01]\d|2[0-3]):[0-5]\d$/.test(raw.Time || '') ? ' · ' + raw.Time : '')) + (isNew ? '' : ' · already here') + '</span></li>');
+      }
     });
     if (!nT && !nSd && !nDone && !prof && !nRep) { say('That backup is empty 🤔'); return; }
     var rows = [];
@@ -1351,6 +1357,7 @@
     if (prof) rows.push('<span>🌟 Level, badges and theme</span>');
     var browser = fromLink && !isInstalled();
     var html = '<h2>📥 ' + (nT ? 'Import ' + plural(nT, 'task') + '?' : 'Import this backup?') + '</h2><div class="recap"><div class="recap-row">' + rows.join('') + '</div></div>' +
+      (list.length ? '<ul class="ip-list">' + list.join('') + (nT > list.length ? '<li class="ip-more">+ ' + (nT - list.length) + ' more</li>' : '') + '</ul>' : '') +
       '<p class="muted">Nothing is deleted. Tasks that are already here are updated, and you can undo it right after.</p>' +
       (browser ? '<p class="muted">You opened this link in the browser, not in the Daily Joy app on your Home Screen. They keep separate tasks. To import into the app, copy the code and paste it in the app’s Import.</p>' +
         '<div class="opts"><button type="button" class="opt" data-v="copy"><span class="oe">📋</span><span class="ol">Copy code for the app</span></button></div>' : '') +
@@ -1389,6 +1396,27 @@
         }, function () { say('Long-press the box and choose Paste 📋'); try { box.focus(); } catch (e) {} });
       };
     });
+  }
+  // The 📥 button at the top: read what was copied and go straight to the preview. If the clipboard can't be read
+  // (or is empty), open the Import sheet so the code can be pasted by hand.
+  // The read happens only on the tap (iOS allows it only from a user gesture). Whatever goes wrong, it is one short message and nothing else.
+  var clipBusy = false;
+  function pasteImport() {
+    if (clipBusy) return;
+    if (!navigator.clipboard || !navigator.clipboard.readText) { say('This phone can’t read the clipboard here. Use Menu > Import 📋', null, 3500); return; }
+    clipBusy = true;
+    var label = $('clipLabel'), orig = 'Import from clipboard';
+    function done() { clipBusy = false; label.textContent = orig; }
+    navigator.clipboard.readText().then(function (t) {
+      t = String(t || '').trim();
+      if (!t) { done(); say('Nothing copied yet. Copy a backup code or link first 📋', null, 3500); return; }
+      return decodeBackup(t).then(function (data) {
+        var n = 0;
+        data.forEach(function (r) { if (r && typeof r === 'object' && !r.Profile && r.Id !== 'dj-repeats' && r.Someday !== true) n++; });
+        label.textContent = n ? 'Import ' + plural(n, 'task') + ' from clipboard' : 'Import backup from clipboard';
+        setTimeout(function () { done(); importPreview(data, false); }, 650);   // a moment to read the count, then the same preview as the paste box
+      }, function (e) { done(); say(e && e.message ? e.message : 'That doesn’t look like a Daily Joy backup 🤔', null, 3500); });
+    }, function () { done(); say('Couldn’t read the clipboard. Tap Allow Paste when iPhone asks 📋', null, 3500); });
   }
   // A backup link opened on this phone: #import=DJ2.…  It waits for the splash, then shows the preview.
   var pendingImport = '';
@@ -3513,6 +3541,7 @@
   $('bannerBtn').onclick = lateSheet;
   $('themeBtn').onclick = function () { setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); };
   $('menuBtn').onclick = menuSheet; markNewTheme();
+  $('clipBtn').onclick = pasteImport;
   $('backdrop').onclick = closeSheet;
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
   $('importFile').addEventListener('change', function () { if (this.files[0]) importTasks(this.files[0]); this.value = ''; });

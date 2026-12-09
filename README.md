@@ -32,7 +32,7 @@ A free to-do app and reminder that installs on your iPhone Home Screen. No App S
 - **Coming up.** See all your future tasks in one list from Menu > Coming up.
 - **Recently removed.** Deleted tasks are kept for 30 days. Bring them back from Menu > Recently removed, even if you missed the Undo button.
 - **Tidy list.** Finished tasks sit in a "Done" section you can fold away with one tap, and an add bar slides up at the bottom when you scroll down a long day.
-- **Your data, your phone.** Light and dark themes, a voice language option, calendar sharing, and easy backup and move: copy a backup code, share a transfer link or save a `.json` file (it also carries your level, badges and theme). Export and Import sit right in the main menu, and a preview shows what will be added before anything changes.
+- **Your data, your phone.** Light and dark themes, a voice language option, calendar sharing, and easy backup and move: copy a backup code, share a transfer link or save a `.json` file (it also carries your level, badges and theme). An **Import from clipboard** button on the main screen reads what you copied with one tap, and Export and Import also sit in the main menu. A preview shows what will be added before anything changes.
 
 ## Install on iPhone
 
@@ -81,7 +81,7 @@ A printable version of these steps is in [docs/Daily-Joy-iPhone-Install-Guide.pd
 | Move a task to Someday | Tap the task, then **Move to Someday**. |
 | Change the colours | Menu > Themes. |
 | See your level and badges | Tap the level bar under your name, the day's progress ring, or Menu > Your Joy. |
-| Back up or move your tasks | Menu > **Export** (Copy backup code, Share a link, or Save a file). On the other phone: Menu > **Import**, paste the code (or tap Paste from clipboard), or just open the link. A preview shows what will be added, then tap Import. |
+| Back up or move your tasks | Menu > **Export** (Copy backup code, Share a link, or Save a file). On the other phone: copy the code or link, then tap **Import from clipboard** on the main screen (the button shows how many tasks it found). Or use Menu > **Import**, or just open the link. A preview lists the tasks, then tap Import. |
 
 ## Someday
 
@@ -131,7 +131,7 @@ docs/                 install guide pictures and PDF
 
 - **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
 - **Import links from other tools:** `https://1811000.github.io/Daily-Joy/#import=<token>`, where `<token>` is the base64url (no padding) of the UTF-8 JSON array of tasks, for example `[{"Id":"ext-1","Title":"Dentist","Date":"2026-12-12","Time":"10:00"}]`. Fields: `Title` (required), `Date` (`YYYY-MM-DD`, default today), `Time` (`HH:MM`, 24h), `Category` (`general`, `work`, `home`, `health`, `shopping`, `learning` or `fun`), `Priority` (0 low, 1 normal, 2 high), `Notes`, `Done`, and `Id` (letters, digits, `-` and `_`, up to 64). A task whose `Id` is already on the phone is updated, not duplicated. The app's own links gzip the JSON first; the receiver spots the gzip header and accepts both. The app always asks before importing.
-- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26bk` to `dailyjoy-v26bl`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
+- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26bl` to `dailyjoy-v26bm`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
 - **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
 
 ---
