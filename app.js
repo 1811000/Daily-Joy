@@ -2900,8 +2900,8 @@
     var isB = kind === 'brief', lsKey = isB ? BRIEF : WRAP, cur = lsGet(lsKey);
     var opts = isB ? ['06:30', '07:00', '08:00', '09:00'] : ['18:00', '20:00', '21:00', '22:00'];
     var html = '<h2>' + (isB ? '☀️ Morning briefing' : '🌙 Evening wrap-up') + '</h2>' +
-      '<p class="muted">' + (isB ? 'A morning note like “5 tasks today, first one at 9:00”.' : 'An evening nudge like “2 tasks left. Move them to tomorrow?”.') +
-      ' Turn on <b>Alerts when closed</b> in Options to get it as a notification.</p>' +
+      '<p class="muted">' + (isB ? 'A morning card like “5 tasks today, first one at 9:00”.' : 'An evening card showing how your day went, with “Move them to tomorrow?”.') +
+      ' It opens in the app when the time comes, or when you tap the notification. Turn on <b>Alerts when closed</b> in Options to get the notification.</p>' +
       '<div class="seg" id="tsOpts">' + opts.map(function (o) { return '<button type="button" data-v="' + o + '">' + timeDisp(o) + '</button>'; }).join('') +
       '<button type="button" data-v="">Off</button></div>' +
       '<div class="row" style="margin-top:10px"><span class="muted">Or pick a time</span><input class="field" type="time" id="tsTime" aria-label="Time"></div>' +
@@ -2922,20 +2922,83 @@
     });
   }
 
+  // Morning briefing card. It opens when you tap the briefing notification, and by itself when the briefing time
+  // comes while the app is open (or when you open the app within a few hours after it).
+  var BRIEFSHOWN = 'dailyjoy.briefShown';
+  function briefInfo() {
+    var tk = key(today()), mk = tk.slice(0, 7);
+    var open = tasksOn(tk).filter(function (t) { return !t.Done; }).sort(function (a, b) {
+      var x = a.Time || '99:99', y = b.Time || '99:99'; return x < y ? -1 : x > y ? 1 : 0;
+    });
+    return {
+      tk: tk, open: open,
+      late: tasks.filter(function (t) { return !t.Done && t.Date < tk; }).length,
+      sd: someday.filter(function (x) { return x.MaybeBy === mk; }).length
+    };
+  }
+  function briefDue() {
+    var b = lsGet(BRIEF);
+    if (!b || lsGet(BRIEFSHOWN) === key(today())) return false;
+    var at = atTime(today(), b), n = Date.now();
+    if (n < at || n > at + 6 * 3600000) return false;
+    var i = briefInfo();
+    return !!(i.open.length || i.late || i.sd);
+  }
+  function briefSheet() {
+    lsSet(BRIEFSHOWN, key(today()));
+    var i = briefInfo(), n = i.open.length, st = streakCount();
+    var html = '<h2>☀️ ' + (new Date().getHours() < 12 ? 'Good morning' : 'Hello') + (myName() ? ', ' + esc(myName()) : '') + '</h2>';
+    if (n) {
+      html += '<div class="recap"><div class="recap-big">' + n + '</div><div class="recap-title">' + (n === 1 ? 'task' : 'tasks') + ' for today</div></div>' +
+        '<ul class="steps">' + i.open.slice(0, 6).map(function (t) {
+          return '<li>' + (t.Time ? '<b>' + esc(timeDisp(t.Time)) + '</b> · ' : '') + esc(t.Title) + (t.Priority === 2 ? ' 🔥' : '') + '</li>';
+        }).join('') + (n > 6 ? '<li>…and ' + (n - 6) + ' more</li>' : '') + '</ul>';
+    } else {
+      html += '<div class="recap"><div class="recap-big">🌿</div><div class="recap-title">A free day. Nothing planned yet</div></div>';
+    }
+    var extra = (i.late ? '<span>⏰ ' + plural(i.late, 'unfinished task') + ' from earlier days</span>' : '') +
+      (i.sd ? '<span>💭 ' + plural(i.sd, 'Someday idea') + (i.sd === 1 ? ' is' : ' are') + ' marked for this month</span>' : '') +
+      (st >= 2 ? '<span>🔥 ' + st + ' days in a row finishing everything</span>' : '') +
+      '<span>✨ ' + esc(pick(QUOTES)) + '</span>';
+    html += '<div class="recap"><div class="recap-row">' + extra + '</div></div>';
+    html += '<div class="opts">' +
+      (i.late ? '<button type="button" class="opt" data-v="late"><span class="oe">☀️</span><span class="ol">Bring them to today</span></button>' : '') +
+      (i.sd ? '<button type="button" class="opt" data-v="sd"><span class="oe">💭</span><span class="ol">Open Someday</span></button>' : '') + '</div>' +
+      '<div class="sheet-actions"><button type="button" class="btn primary" id="brOk">Let’s go! ☀️</button></div>';
+    openSheet(html, function (s) {
+      $('brOk').onclick = closeSheet;
+      s.querySelectorAll('.opt').forEach(function (b) {
+        b.onclick = function () {
+          if (b.dataset.v === 'sd') { somedaySheet(); return; }
+          closeSheet();
+          setTimeout(bringOverdue, 350);
+        };
+      });
+    });
+  }
+
   function wrapDue() {
     var w = lsGet(WRAP);
     if (!w || lsGet(WRAPSHOWN) === key(today()) || Date.now() < atTime(today(), w)) return false;
     return tasksOn(key(today())).some(function (t) { return !t.Done; });
   }
-  function wrapSheet() {
+  // Evening wrap-up card: shows how the day went. `force` (tapping the notification) shows it even when nothing is left.
+  function wrapSheet(force) {
     lsSet(WRAPSHOWN, key(today()));
-    var tk = key(today()), open = tasksOn(tk).filter(function (t) { return !t.Done; });
-    if (!open.length) return;
-    var html = '<h2>🌙 Evening wrap-up</h2><p class="muted">' + plural(open.length, 'task') + ' still open today:</p>' +
+    var tk = key(today()), all = tasksOn(tk), open = all.filter(function (t) { return !t.Done; }), done = all.length - open.length;
+    if (!open.length && !force) return;
+    var html = '<h2>🌙 Evening wrap-up</h2><div class="recap"><div class="recap-big">' + done + '</div><div class="recap-title">' +
+      (all.length ? 'of ' + plural(all.length, 'task') + ' finished today' + (!open.length ? '. All done! 🎉' : '') : 'No tasks today') + '</div></div>';
+    if (open.length) {
+      html += '<p class="muted">' + plural(open.length, 'task') + ' still open:</p>' +
       '<ul class="steps">' + open.slice(0, 6).map(function (t) { return '<li>' + esc(t.Title) + '</li>'; }).join('') + (open.length > 6 ? '<li>…and ' + (open.length - 6) + ' more</li>' : '') + '</ul>' +
       '<div class="opts"><button type="button" class="opt" data-v="move"><span class="oe">➡️</span><span class="ol">Move them to tomorrow</span></button>' +
       '<button type="button" class="opt" data-v="keep"><span class="oe">👍</span><span class="ol">Leave them for now</span></button></div>';
+    } else {
+      html += '<div class="sheet-actions"><button type="button" class="btn primary" id="wrOk">Good night 🌙</button></div>';
+    }
     openSheet(html, function (s) {
+      if ($('wrOk')) $('wrOk').onclick = closeSheet;
       s.querySelectorAll('.opt').forEach(function (b) {
         b.onclick = function () {
           closeSheet();
@@ -3023,6 +3086,10 @@
   }
 
   // Shown when the app is opened (for example by tapping the evening notification), never over something else.
+  // A card asked for by tapping a briefing / wrap-up notification: it waits here until nothing else is on screen.
+  var pendingCard = '';
+  function showCard(kind) { if (kind === 'brief' || kind === 'wrap') { pendingCard = kind; autoPrompts(); } }
+  try { var oq = /[?&]open=(brief|wrap)\b/.exec(location.search); if (oq) { pendingCard = oq[1]; history.replaceState(null, '', location.pathname); } } catch (e) {}
   function autoPrompts() {
     if (alarmShowing || !$('sheet').hidden || !$('alarm').hidden || $('splash')) return;
     // Someone who already uses the app (has tasks or a name) never sees the first-run welcome.
@@ -3030,6 +3097,8 @@
       if (tasks.length || myName()) lsSet(WELCOMED, '1');
       else { welcomeSheet(); return; }
     }
+    if (pendingCard) { var pc = pendingCard; pendingCard = ''; if (pc === 'brief') briefSheet(); else wrapSheet(true); return; }
+    if (briefDue()) { briefSheet(); return; }
     if (wrapDue()) { wrapSheet(); return; }
     var mon = recapDue();
     if (mon && weekStats(mon).total) { lsSet(RECAPSHOWN, key(mon)); recapSheet(mon); return; }
@@ -3288,7 +3357,7 @@
   // iOS can pause a page's timers; check again the moment the app wakes, regains focus, or the server's push arrives.
   window.addEventListener('focus', checkAlarms);
   window.addEventListener('pageshow', checkAlarms);
-  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.type === 'due') checkAlarms(); });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.type === 'due') { checkAlarms(); if (e.data.open) showCard(e.data.open); } });
   window.addEventListener('resize', function () { if (running) sizeFx(); });
 
   // "Add to Home Screen" hint for iPhone Safari

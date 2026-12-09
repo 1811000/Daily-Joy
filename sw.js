@@ -1,6 +1,6 @@
 // Daily Joy service worker: caches the app so it opens with no internet.
 // Bump VERSION whenever you change a file so phones pick up the new copy.
-var VERSION = 'dailyjoy-v26bi';
+var VERSION = 'dailyjoy-v26bj';
 // Push server address. Must match PUSH_SERVER in app.js. Leave '' until the Worker is deployed.
 var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
 var FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
@@ -41,21 +41,32 @@ self.addEventListener('push', function (e) {
       return Promise.all(items.map(function (it, i) {
         // A tag per reminder, so two tasks with the same title (or the same task on two days) don't replace each other
         return self.registration.showNotification(it.time ? it.time + '  ' + it.title : it.title, {
-          body: 'Daily Joy reminder', tag: 'dailyjoy-' + Date.now() + '-' + i, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png'
+          body: 'Daily Joy reminder', tag: 'dailyjoy-' + Date.now() + '-' + i, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
+          data: { kind: cardKind(it.title) }
         });
       }));
     })
   );
 });
 
-// Tapping a notification opens the app (or brings the open window to the front).
+// The morning briefing starts with ☀️ (or 💭 when it is only about Someday), the evening wrap-up with 🌙.
+function cardKind(title) {
+  title = String(title || '');
+  if (title.indexOf('☀') === 0 || title.indexOf('💭') === 0) return 'brief';
+  if (title.indexOf('🌙') === 0) return 'wrap';
+  return '';
+}
+
+// Tapping a notification opens the app (or brings the open window to the front). For the briefing and the
+// evening wrap-up the app also opens its card.
 self.addEventListener('notificationclick', function (e) {
-  e.notification.close();
+  var n = e.notification, kind = (n.data && n.data.kind) || cardKind(n.title);
+  n.close();
   e.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
-      list.forEach(function (c) { c.postMessage({ type: 'due' }); });
+      list.forEach(function (c) { c.postMessage({ type: 'due', open: kind }); });
       for (var i = 0; i < list.length; i++) { if ('focus' in list[i]) return list[i].focus(); }
-      return self.clients.openWindow('./');
+      return self.clients.openWindow(kind ? './?open=' + kind : './');
     })
   );
 });

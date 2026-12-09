@@ -26,7 +26,7 @@ A free to-do app and reminder that installs on your iPhone Home Screen. No App S
 - **Someday.** A separate place for things you want to do *one day*, so they stay out of your daily plan (see [Someday](#someday)).
 - **Your Joy.** Finish tasks to earn XP, level up, collect badges and grow a little companion that cheers you on.
 - **Themes.** Seven colour themes (Candy, Ocean, Forest, Sunset, Lavender, Mono and Christmas), each with light and dark.
-- **Daily rhythm.** Morning briefing, evening wrap-up and a weekly recap.
+- **Daily rhythm.** A morning briefing card (today's tasks, what is overdue, Someday ideas) and an evening wrap-up card (how the day went). Both open in the app at their time, or when you tap the notification, plus a weekly recap.
 - **Friendly start.** A welcome screen asks for your name, then a short tour shows the basics. You can replay it any time from the menu.
 - **Search.** Find any task, note, Someday idea or Dreams done from Menu > Search.
 - **Coming up.** See all your future tasks in one list from Menu > Coming up.
@@ -130,7 +130,7 @@ docs/                 install guide pictures and PDF
 ```
 
 - **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
-- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26bg` to `dailyjoy-v26bh`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
+- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26bi` to `dailyjoy-v26bj`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
 - **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
 
 ---
