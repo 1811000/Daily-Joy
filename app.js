@@ -202,16 +202,7 @@
   var somedayDone = loadSdDone();
   var view = today();
   var filter = 'all', catFilter = null;
-  var newCat = 'general', newPrio = 1, newTime = '', newRepeat = '', newDay = '';
-  // The quick day chips under the add bar: the day they stand for (null when none is picked).
-  function dayChipDate() {
-    var t = today();
-    if (newDay === 'tonight') return t;
-    if (newDay === 'tomorrow') return addDays(t, 1);
-    if (newDay === 'weekend') return t.getDay() === 0 ? t : nextWeekday(t, 6);
-    return null;
-  }
-  function dayChipTime() { return newDay === 'tonight' && new Date().getHours() < 20 ? '20:00' : ''; }
+  var newCat = 'general', newPrio = 1, newTime = '', newRepeat = '';
 
   // ---------- Repeats ----------
   function nextOccurrence(rule, from, anchor) {
@@ -463,7 +454,6 @@
     $('timeLabel').textContent = newTime ? '🕒 ' + timeDisp(newTime) : '🕒 Add time';
     $('newTime').value = newTime;
     $('timeClear').hidden = !newTime;
-    document.querySelectorAll('#dayChips .chip').forEach(function (b) { b.classList.toggle('on', b.dataset.day === newDay); });
   }
 
   // ---------- Actions ----------
@@ -474,8 +464,7 @@
     input.value = '';
     if (addByVoice(text, true) === false) input.value = text;          // nothing added: keep what was typed. Typed text always uses the built-in parser (dates, priority, several tasks); only the mic uses Smart add (AI), to save the daily limit
     newTime = '';
-    if (newDay && input.value === text) return;   // nothing was added: keep the day chip
-    newDay = ''; renderAddChips();
+    renderAddChips();
   }
   // Adds a task (and, when a repeat is chosen, starts its series and creates the coming ones).
   function createTask(title, date, time, rule, prio, cat) {
@@ -709,7 +698,7 @@
       if (p.empty) return;                 // only a day or a time ("tomorrow", "at 6pm"): no task name
       if (p.badDate) notes.push('there is no ' + p.badDate + ', so check the day');
       if (p.badTime) notes.push('“' + p.badTime + '” is not a real time, so set it in the task');
-      var when = p.date || dayChipDate() || view, time = p.time || newTime || (p.date ? '' : dayChipTime());
+      var when = p.date || view, time = p.time || newTime;
       if (wd !== null) when = nextWeekday(today(), wd);
       var prio = p.priority !== null ? p.priority : newPrio;
       var cat = newCat === 'general' && p.category ? p.category : newCat;
@@ -717,7 +706,7 @@
       added.push({ p: p, when: when, time: time, rule: rule, prio: prio, cat: cat });
     });
     if (!added.length) { say(notes.length ? cap(notes[0]) + ' 🤔' : 'What should I add? Try “Gym at 6pm tomorrow” ✨', null, 5000); return false; }
-    newRepeat = ''; newTime = ''; newDay = '';
+    newRepeat = ''; newTime = '';
     if (filter === 'done') filter = 'all';
     if (catFilter) catFilter = null;
     render();
@@ -763,7 +752,7 @@
     if (!text) return;
     if (somedayIntent(text)) { addByVoice(text, typed); return; }   // "someday …" never needs the AI
     if (!smartOn() || smartDown || !PUSH_SERVER || navigator.onLine === false || text.length < 4 || smartBusy) { addByVoice(text, typed); return; }
-    var snap = { cat: newCat, prio: newPrio, time: newTime || dayChipTime(), rep: newRepeat, day: dayChipDate() || view, chip: newDay };
+    var snap = { cat: newCat, prio: newPrio, time: newTime, rep: newRepeat, day: view };
     var toast = $('toast');
     function fallback(msg) {
       toast.classList.remove('show'); smartBusy = false;
@@ -878,7 +867,7 @@
           createTask(t.title, d, t.time || snap.time, rule, p, c);
           added.push(t.title);
         });
-        newRepeat = ''; newTime = ''; newDay = '';
+        newRepeat = ''; newTime = '';
         if (filter === 'done') filter = 'all';
         if (catFilter) catFilter = null;
         closeSheet(); render();
@@ -967,7 +956,7 @@
       if (chk) { chk.classList.add('bump'); sparkle(chk, 16); }
       if (navigator.vibrate) navigator.vibrate(12);
       var list = tasksOn(t.Date), g = gameDone(t), special = gameText(g);
-      if (g.levelUp || g.badges.length) { confetti(); palHop(); }
+      celebrate(g);
       if (list.every(function (x) { return x.Done; })) {
         confetti();
         say('🎉 All done for ' + friendly(parseKey(t.Date)) + '! You’re amazing!' + (special ? ' ' + special : '') + xpTag(g));
@@ -2108,7 +2097,7 @@
     var g = somedayPay(it), special = gameText(g);
     el.classList.add('bump'); sparkle(el, 16);
     if (navigator.vibrate) navigator.vibrate(12);
-    if (g.levelUp || g.badges.length) { confetti(); palHop(); }
+    celebrate(g);
     render();
     setTimeout(function () { somedaySheet('✅ ' + (special ? special : pick(CHEERS)) + xpTag(g), true); }, 320);
   }
@@ -2856,7 +2845,7 @@
       b.onclick = function () {
         var a = b.dataset.a;
         delete snoozed[t.Id];
-        if (a === 'done') { var x = find(t.Id); var gd = null; if (x) { x.Done = true; save(); gd = gameDone(x); } say(gd && (gd.levelUp || gd.badges.length) ? gameText(gd) + xpTag(gd) : 'Nice, done! ✅' + (gd ? xpTag(gd) : '')); }
+        if (a === 'done') { var x = find(t.Id); var gd = null; if (x) { x.Done = true; save(); gd = gameDone(x); celebrate(gd); } say(gd && (gd.levelUp || gd.badges.length) ? gameText(gd) + xpTag(gd) : 'Nice, done! ✅' + (gd ? xpTag(gd) : '')); }
         else if (a === 's10' || a === 's60') {
           // Snoozing moves the task itself: 4:00 PM + 10 min = 4:10 PM (from now if that time already passed).
           var mins = a === 's10' ? 10 : 60, sx = find(t.Id);
@@ -3036,6 +3025,36 @@
   function palHop() {
     var f = $('palFace'); if (!f) return;
     f.classList.remove('hop'); void f.offsetWidth; f.classList.add('hop');
+  }
+  // Celebration: confetti, a pal hop and a big pop-up card for a new level and/or new badges.
+  // g is the result of gameDone / somedayPay ({levelUp, badges}); cards are shown one after another.
+  var celQueue = [], celBusy = false, celTimer = 0;
+  function celebrate(g) {
+    if (!g || !(g.levelUp || (g.badges && g.badges.length))) return;
+    confetti(); palHop();
+    if (g.levelUp) celQueue.push({ cls: 'lvl', e: '⬆️', kick: 'LEVEL UP', title: 'Level ' + g.levelUp, sub: levelTitle(g.levelUp) });
+    (g.badges || []).forEach(function (b) { celQueue.push({ cls: 'bdg', e: b.e, kick: 'NEW BADGE', title: b.n, sub: b.d }); });
+    if (!celBusy) setTimeout(celNext, 280);
+    celBusy = true;
+  }
+  function celNext() {
+    var old = $('celebrate'); if (old) old.remove();
+    clearTimeout(celTimer);
+    var c = celQueue.shift();
+    if (!c) { celBusy = false; return; }
+    var el = document.createElement('div');
+    el.id = 'celebrate'; el.className = 'celebrate ' + c.cls; el.setAttribute('role', 'status');
+    var rays = c.cls === 'lvl' ? '<i class="cel-rays"></i>' : '<i class="cel-rays"></i>';
+    el.innerHTML = '<div class="cel-card">' + rays +
+      '<div class="cel-emoji">' + esc(c.e) + '</div>' +
+      '<div class="cel-kick">' + esc(c.kick) + '</div>' +
+      '<div class="cel-title">' + esc(c.title) + '</div>' +
+      '<div class="cel-sub">' + esc(c.sub || '') + '</div>' +
+      (celQueue.length ? '<div class="cel-more">tap for next ›</div>' : '<div class="cel-more">tap to close</div>') + '</div>';
+    el.onclick = function () { celNext(); };
+    document.body.appendChild(el);
+    if (!reduced()) { confetti(); }
+    celTimer = setTimeout(celNext, celQueue.length ? 2200 : 3200);
   }
   function renderPal(total, done) {
     if (!game) return;
@@ -3368,7 +3387,7 @@
     if ($('fcTime')) closeSheet();
     var extra = after > before ? ' · ⬆️ Level ' + after + '!' : '';
     say('🍅 Focus done: ' + run.mins + ' min on “' + truncate(run.title, 30) + '” · +' + bonus + ' XP' + extra, null, 6000);
-    if (after > before) { confetti(); palHop(); }
+    if (after > before) celebrate({ levelUp: after, badges: [] });
     render();
   }
   function focusSheet(id) {
@@ -3680,11 +3699,6 @@
   $('newTime').addEventListener('change', function () { newTime = this.value || ''; renderAddChips(); });
   $('newTime').addEventListener('input', function () { newTime = this.value || ''; renderAddChips(); });
   $('timeClear').onclick = function () { newTime = ''; renderAddChips(); };
-  $('dayChips').addEventListener('click', function (e) {
-    var b = e.target.closest('.chip'); if (!b) return;
-    newDay = newDay === b.dataset.day ? '' : b.dataset.day;   // tap again to switch it off
-    renderAddChips();
-  });
 
   $('days').addEventListener('click', function (e) { var b = e.target.closest('.day'); if (b) setView(parseKey(b.dataset.k)); });
   $('prevWeek').onclick = function () { setView(addDays(view, -7)); };

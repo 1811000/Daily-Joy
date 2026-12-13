@@ -24,7 +24,7 @@ A free to-do app and reminder that installs on your iPhone Home Screen. No App S
 - **Alerts when the app is closed.** Optional push notifications (see [Alerts](#alerts-when-the-app-is-closed)).
 - **Keep reminding.** Tap the bell on a task and it keeps nudging you until you finish it.
 - **Someday.** A separate place for things you want to do *one day*, so they stay out of your daily plan (see [Someday](#someday)).
-- **Your Joy.** Finish tasks to earn XP, level up, collect badges and grow a little companion that cheers you on.
+- **Your Joy.** Finish tasks to earn XP, level up, collect badges and grow a little companion that cheers you on. A new level or badge pops up with a big celebration card and confetti.
 - **Themes.** Seven colour themes (Candy, Ocean, Forest, Sunset, Lavender, Mono and Christmas), each with light and dark.
 - **Daily rhythm.** A morning briefing card (today's tasks, what is overdue, Someday ideas) and an evening wrap-up card (how the day went). Both open in the app at their time, or when you tap the notification, plus a weekly recap.
 - **Friendly start.** A welcome screen asks for your name, then a short tour shows the basics. You can replay it any time from the menu.
@@ -32,7 +32,6 @@ A free to-do app and reminder that installs on your iPhone Home Screen. No App S
 - **Coming up.** See all your future tasks in one list from Menu > Coming up.
 - **Recently removed.** Deleted tasks are kept for 30 days. Bring them back from Menu > Recently removed, even if you missed the Undo button.
 - **Tidy list.** Finished tasks sit in a "Done" section you can fold away with one tap, and an add bar slides up at the bottom when you scroll down a long day.
-- **Quick day chips.** Tap **Tonight**, **Tomorrow** or **This weekend** above the add bar to pick the day in one tap.
 - **Checklists.** Add small steps inside a task (passport, charger, clothes). The task shows a tiny "2/5" and the steps are saved in your backup.
 - **Focus timer.** Start a 15, 25 or 45 minute timer from a task. A chime rings at the end and you earn bonus XP. It keeps going if you close the app.
 - **Habit view.** For a repeating task, see a calendar of the last 8 weeks with every day you did it filled in, plus your streak.
@@ -86,7 +85,6 @@ A printable version of these steps is in [docs/Daily-Joy-iPhone-Install-Guide.pd
 | Save an idea for one day | Say or type *"someday learn guitar"* (or *"one day visit Japan in March"*), or open Menu > Someday. |
 | Move a task to Someday | Tap the task, then **Move to Someday**. |
 | Change the colours | Menu > Themes. |
-| Pick the day fast | Tap **Tonight**, **Tomorrow** or **This weekend** above the add bar, then type the task. |
 | Add steps to a task | Tap the task, then type a step under **Checklist** and tap **Add**. Tap the circle to tick a step off. |
 | Focus on one task | Tap the task, then **Focus timer**, pick the minutes and tap **Start**. |
 | See how a habit is going | Tap a repeating task, then **Habit view**. |
@@ -142,7 +140,7 @@ docs/                 install guide pictures and PDF
 
 - **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
 - **Import links from other tools:** `https://1811000.github.io/Daily-Joy/#import=<token>`, where `<token>` is the base64url (no padding) of the UTF-8 JSON array of tasks, for example `[{"Id":"ext-1","Title":"Dentist","Date":"2026-12-12","Time":"10:00"}]`. Fields: `Title` (required), `Date` (`YYYY-MM-DD`, default today), `Time` (`HH:MM`, 24h), `Category` (`general`, `work`, `home`, `health`, `shopping`, `learning` or `fun`), `Priority` (0 low, 1 normal, 2 high), `Notes`, `Done`, and `Id` (letters, digits, `-` and `_`, up to 64). A task whose `Id` is already on the phone is updated, not duplicated. The app's own links gzip the JSON first; the receiver spots the gzip header and accepts both. The app always asks before importing.
-- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26bm` to `dailyjoy-v26bn`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
+- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26bo` to `dailyjoy-v26bp`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
 - **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
 
 ---
