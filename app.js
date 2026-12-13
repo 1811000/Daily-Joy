@@ -202,7 +202,25 @@
   var somedayDone = loadSdDone();
   var view = today();
   var filter = 'all', catFilter = null;
-  var newCat = 'general', newPrio = 1, newTime = '', newRepeat = '';
+  var newCat = 'general', newPrio = 1, newTime = '', newRepeat = '', newDay = '';
+
+  // Weekend days: the user picks the first day of a two-day weekend in Settings (5 = Fri+Sat, 6 = Sat+Sun, 4 = Thu+Fri).
+  var WEEKEND = 'dailyjoy.weekend', WEEKEND_OPTS = [[6, 'Saturday and Sunday'], [5, 'Friday and Saturday'], [4, 'Thursday and Friday']];
+  function weekendStart() { var v = +lsGet(WEEKEND); return v === 4 || v === 5 || v === 6 ? v : 6; }
+  function weekendName() { var s = weekendStart(); return WEEKEND_OPTS.filter(function (o) { return o[0] === s; })[0][1]; }
+  function isWeekendDay(d) { var s = weekendStart(); return d.getDay() === s || d.getDay() === (s + 1) % 7; }
+  // The date "this weekend" means: today when today is a weekend day, else the first day of the next weekend.
+  function weekendDate() { var t = today(); return isWeekendDay(t) ? t : addDays(t, (weekendStart() - t.getDay() + 7) % 7); }
+  // The quick day chips under the add bar: the day they stand for (null when none is picked).
+  function dayChipDate() {
+    var t = today();
+    if (newDay === 'tonight') return t;
+    if (newDay === 'tomorrow') return addDays(t, 1);
+    if (newDay === 'weekend') return weekendDate();
+    return null;
+  }
+  // "Tonight" is 11:00 pm (no time when that has already passed).
+  function dayChipTime() { var n = new Date(); return newDay === 'tonight' && n.getHours() < 23 ? '23:00' : ''; }
 
   // ---------- Repeats ----------
   function nextOccurrence(rule, from, anchor) {
@@ -454,6 +472,7 @@
     $('timeLabel').textContent = newTime ? '🕒 ' + timeDisp(newTime) : '🕒 Add time';
     $('newTime').value = newTime;
     $('timeClear').hidden = !newTime;
+    document.querySelectorAll('#dayChips .chip').forEach(function (b) { b.classList.toggle('on', b.dataset.day === newDay); });
   }
 
   // ---------- Actions ----------
@@ -464,7 +483,8 @@
     input.value = '';
     if (addByVoice(text, true) === false) input.value = text;          // nothing added: keep what was typed. Typed text always uses the built-in parser (dates, priority, several tasks); only the mic uses Smart add (AI), to save the daily limit
     newTime = '';
-    renderAddChips();
+    if (newDay && input.value === text) return;   // nothing was added: keep the day chip
+    newDay = ''; renderAddChips();
   }
   // Adds a task (and, when a repeat is chosen, starts its series and creates the coming ones).
   function createTask(title, date, time, rule, prio, cat) {
@@ -584,7 +604,7 @@
         d = +m[1] >= 1 && +m[1] <= 31 ? nextDayOfMonth(+m[1]) : null; if (d) s = s.replace(m[0], ' '); else badDate = badDate || 'the ' + m[1];
       }
       if (!d && (m = /\s(?:this\s+|on\s+the\s+|on\s+)?weekend(?=\s)/i.exec(s))) {
-        d = addDays(today(), (6 - today().getDay() + 7) % 7); s = s.replace(m[0], ' ');
+        d = weekendDate(); s = s.replace(m[0], ' ');
       }
       if (!d && (m = /\snext\s+week(?=\s)/i.exec(s))) { d = addDays(today(), 7); s = s.replace(m[0], ' '); }
       if (!d && (m = /\s(?:on\s+)?(?:this\s+|next\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)(?=\s)/i.exec(s))) {
@@ -698,7 +718,7 @@
       if (p.empty) return;                 // only a day or a time ("tomorrow", "at 6pm"): no task name
       if (p.badDate) notes.push('there is no ' + p.badDate + ', so check the day');
       if (p.badTime) notes.push('“' + p.badTime + '” is not a real time, so set it in the task');
-      var when = p.date || view, time = p.time || newTime;
+      var when = p.date || dayChipDate() || view, time = p.time || newTime || (p.date ? '' : dayChipTime());
       if (wd !== null) when = nextWeekday(today(), wd);
       var prio = p.priority !== null ? p.priority : newPrio;
       var cat = newCat === 'general' && p.category ? p.category : newCat;
@@ -706,7 +726,7 @@
       added.push({ p: p, when: when, time: time, rule: rule, prio: prio, cat: cat });
     });
     if (!added.length) { say(notes.length ? cap(notes[0]) + ' 🤔' : 'What should I add? Try “Gym at 6pm tomorrow” ✨', null, 5000); return false; }
-    newRepeat = ''; newTime = '';
+    newRepeat = ''; newTime = ''; newDay = '';
     if (filter === 'done') filter = 'all';
     if (catFilter) catFilter = null;
     render();
@@ -752,7 +772,7 @@
     if (!text) return;
     if (somedayIntent(text)) { addByVoice(text, typed); return; }   // "someday …" never needs the AI
     if (!smartOn() || smartDown || !PUSH_SERVER || navigator.onLine === false || text.length < 4 || smartBusy) { addByVoice(text, typed); return; }
-    var snap = { cat: newCat, prio: newPrio, time: newTime, rep: newRepeat, day: view };
+    var snap = { cat: newCat, prio: newPrio, time: newTime || dayChipTime(), rep: newRepeat, day: dayChipDate() || view, chip: newDay };
     var toast = $('toast');
     function fallback(msg) {
       toast.classList.remove('show'); smartBusy = false;
@@ -867,7 +887,7 @@
           createTask(t.title, d, t.time || snap.time, rule, p, c);
           added.push(t.title);
         });
-        newRepeat = ''; newTime = '';
+        newRepeat = ''; newTime = ''; newDay = '';
         if (filter === 'done') filter = 'all';
         if (catFilter) catFilter = null;
         closeSheet(); render();
@@ -1727,6 +1747,21 @@
       });
     });
   }
+  function weekendSheet() {
+    var cur = weekendStart();
+    var html = '<h2>🎉 Weekend days</h2><div class="opts">';
+    WEEKEND_OPTS.forEach(function (o) {
+      html += '<button type="button" class="opt' + (o[0] === cur ? ' on' : '') + '" data-v="' + o[0] + '"><span class="oe">🎉</span>' + o[1] + '</button>';
+    });
+    openSheet(html + '</div><p class="muted">“This weekend” above the add bar, and “weekend” in a sentence, use these days.</p>', function (s) {
+      s.querySelectorAll('.opt').forEach(function (b) {
+        b.onclick = function () {
+          lsSet(WEEKEND, b.dataset.v);
+          closeSheet(); say('Weekend set to ' + weekendName() + ' 🎉');
+        };
+      });
+    });
+  }
   // ---------- Alerts when the app is closed ----------
   function b64uBytes(s) {
     s = s.replace(/-/g, '+').replace(/_/g, '/');
@@ -2220,7 +2255,7 @@
       case 'smart': return [a, '✨', 'Smart add (AI)', smartOn() ? 'On' : 'Off'];
       case 'reminders': return [a, '🔔', 'Reminders', 'Alarm ' + (alarmOn ? 'on' : 'off') + ' · Alerts ' + (pushOn ? 'on' : 'off')];
       case 'backup': return [a, '📦', 'Backup', 'Export · Import'];
-      case 'more': return [a, '⚙️', 'More settings', 'Name, voice, tour'];
+      case 'more': return [a, '⚙️', 'More settings', 'Name, voice, weekend, tour'];
       case 'alarm': return [a, alarmOn ? '🔔' : '🔕', 'In-app alarm', alarmOn ? 'On' : 'Off'];
       case 'push': return [a, pushOn ? '🔔' : '🔕', 'Alerts when closed', pushOn ? 'On' : 'Off'];
       case 'brief': return [a, '☀️', 'Morning briefing', lsGet(BRIEF) ? timeDisp(lsGet(BRIEF)) : 'Off'];
@@ -2230,6 +2265,7 @@
       case 'import': return [a, '📥', 'Import', 'Paste a code or pick a file'];
       case 'name': return [a, '👋', 'Your name', myName() || 'Not set'];
       case 'lang': return [a, '🎙️', 'Voice language', langName()];
+      case 'weekend': return [a, '🎉', 'Weekend days', weekendName()];
       case 'tour': return [a, '🧭', 'Welcome tour', 'See the basics'];
       case 'update': return [a, '🔄', 'Check for updates', 'Get the latest version'];
     }
@@ -2374,7 +2410,7 @@
     if (a === 'upcoming') { upcomingSheet(); return; }
     if (a === 'reminders') { groupSheet('🔔 Reminders', '', ['alarm', 'push', 'brief', 'wrap', 'testsound']); return; }
     if (a === 'backup') { groupSheet('📦 Backup', 'Your tasks are saved on this device only. Use Export and Import to move them to another phone or to the Daily Joy PC app (its file is <b>%APPDATA%\\DailyTasks\\tasks.json</b>).', ['export', 'import']); return; }
-    if (a === 'more') { groupSheet('⚙️ More settings', '', ['name', 'lang', 'tour']); return; }
+    if (a === 'more') { groupSheet('⚙️ More settings', '', ['name', 'lang', 'weekend', 'tour']); return; }
     if (a === 'update') {
       closeSheet();
       if (!swReg || navigator.onLine === false) { say(navigator.onLine === false ? 'No internet connection 📶' : 'Updates are checked when the app is installed from the web'); return; }
@@ -2407,6 +2443,7 @@
       }
       else if (a === 'export') exportSheet();
       else if (a === 'lang') langSheet();
+      else if (a === 'weekend') weekendSheet();
       else if (a === 'name') nameSheet();
       else if (a === 'tour') welcomeSheet();
       else if (a === 'brief' || a === 'wrap') timeSheet(a);
@@ -3699,6 +3736,11 @@
   $('newTime').addEventListener('change', function () { newTime = this.value || ''; renderAddChips(); });
   $('newTime').addEventListener('input', function () { newTime = this.value || ''; renderAddChips(); });
   $('timeClear').onclick = function () { newTime = ''; renderAddChips(); };
+  $('dayChips').addEventListener('click', function (e) {
+    var b = e.target.closest('.chip'); if (!b) return;
+    newDay = newDay === b.dataset.day ? '' : b.dataset.day;   // tap again to switch it off
+    renderAddChips();
+  });
 
   $('days').addEventListener('click', function (e) { var b = e.target.closest('.day'); if (b) setView(parseKey(b.dataset.k)); });
   $('prevWeek').onclick = function () { setView(addDays(view, -7)); };
