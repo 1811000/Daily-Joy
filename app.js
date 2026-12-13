@@ -932,7 +932,8 @@
     if (listening) { rec.cancelled = true; try { rec.abort(); } catch (e) { try { rec.stop(); } catch (e2) {} } return; }
     // First time Smart add would be used: say plainly what is sent, once.
     if (smartOn() && PUSH_SERVER && !lsGet(SMARTNOTE)) { smartNoteSheet(); return; }
-    var input = $('newTitle'), prev = input.value, heard = '', full = '';
+    // Show the words in the add bar you can see: the bottom one when it has slid up, else the top one.
+    var input = $('stickyAdd').classList.contains('show') ? $('stickyTitle') : $('newTitle'), prev = input.value, heard = '', full = '';
     try { rec = new SR(); } catch (e) { say('Voice isn’t available here 🎙️'); return; }
     var me = rec;
     rec.lang = voiceLang();
