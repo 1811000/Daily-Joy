@@ -202,21 +202,25 @@
   var somedayDone = loadSdDone();
   var view = today();
   var filter = 'all', catFilter = null;
-  var newCat = 'general', newPrio = 1, newTime = '', newRepeat = '', newDay = '';
+  var newCat = 'general', newPrio = 1, newTime = '', newRepeat = '', newDay = '', newWkOff = 0;
 
   // Weekend days: the user picks the first day of a two-day weekend in Settings (5 = Fri+Sat, 6 = Sat+Sun, 4 = Thu+Fri).
   var WEEKEND = 'dailyjoy.weekend', WEEKEND_OPTS = [[6, 'Saturday and Sunday'], [5, 'Friday and Saturday'], [4, 'Thursday and Friday']];
   function weekendStart() { var v = +lsGet(WEEKEND); return v === 4 || v === 5 || v === 6 ? v : 6; }
   function weekendName() { var s = weekendStart(); return WEEKEND_OPTS.filter(function (o) { return o[0] === s; })[0][1]; }
   function isWeekendDay(d) { var s = weekendStart(); return d.getDay() === s || d.getDay() === (s + 1) % 7; }
-  // The date "this weekend" means: today when today is a weekend day, else the first day of the next weekend.
-  function weekendDate() { var t = today(); return isWeekendDay(t) ? t : addDays(t, (weekendStart() - t.getDay() + 7) % 7); }
+  // k = 0 is the first weekend day from today on (today counts); each step is the next weekend day, e.g. Thu 17, Fri 18, Thu 24, Fri 25.
+  function weekendDate(k) {
+    var d = today(), n = k || 0;
+    for (var g = 0; g < 400; g++, d = addDays(d, 1)) { if (isWeekendDay(d)) { if (n === 0) return d; n--; } }
+    return d;
+  }
   // The quick day chips under the add bar: the day they stand for (null when none is picked).
   function dayChipDate() {
     var t = today();
     if (newDay === 'tonight') return t;
     if (newDay === 'tomorrow') return addDays(t, 1);
-    if (newDay === 'weekend') return weekendDate();
+    if (newDay === 'weekend') return weekendDate(newWkOff);
     return null;
   }
   // "Tonight" is 11:00 pm (no time when that has already passed).
@@ -472,7 +476,10 @@
     $('timeLabel').textContent = newTime ? '🕒 ' + timeDisp(newTime) : '🕒 Add time';
     $('newTime').value = newTime;
     $('timeClear').hidden = !newTime;
+    if (!newDay) newWkOff = 0;
     document.querySelectorAll('#dayChips .chip').forEach(function (b) { b.classList.toggle('on', b.dataset.day === newDay); });
+    var wd = weekendDate(newWkOff);
+    $('dayChips').querySelector('[data-day="weekend"]').textContent = newDay === 'weekend' ? '🎉 ' + WD[wd.getDay()] + ' ' + MON[wd.getMonth()] + ' ' + wd.getDate() : '🎉 This weekend';
   }
 
   // ---------- Actions ----------
@@ -3738,7 +3745,8 @@
   $('timeClear').onclick = function () { newTime = ''; renderAddChips(); };
   $('dayChips').addEventListener('click', function (e) {
     var b = e.target.closest('.chip'); if (!b) return;
-    newDay = newDay === b.dataset.day ? '' : b.dataset.day;   // tap again to switch it off
+    if (b.dataset.day === 'weekend' && newDay === 'weekend') { newWkOff++; if (newWkOff > 5) { newWkOff = 0; newDay = ''; } }   // each tap steps to the next weekend, then off
+    else { newDay = newDay === b.dataset.day ? '' : b.dataset.day; newWkOff = 0; }   // tap again to switch it off
     renderAddChips();
   });
 

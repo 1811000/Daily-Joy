@@ -32,7 +32,7 @@ A free to-do app and reminder that installs on your iPhone Home Screen. No App S
 - **Coming up.** See all your future tasks in one list from Menu > Coming up.
 - **Recently removed.** Deleted tasks are kept for 30 days. Bring them back from Menu > Recently removed, even if you missed the Undo button.
 - **Tidy list.** Finished tasks sit in a "Done" section you can fold away with one tap, and an add bar slides up at the bottom when you scroll down a long day.
-- **Quick day chips.** Tap **Tonight** (11:00 pm today), **Tomorrow** or **This weekend** above the add bar to pick the day in one tap. Choose which days count as your weekend in Menu > Settings > More settings > Weekend days (Sat+Sun, Fri+Sat or Thu+Fri).
+- **Quick day chips.** Tap **Tonight** (11:00 pm today), **Tomorrow** or **This weekend** above the add bar to pick the day in one tap. Tap **This weekend** again to step to the next weekend day (for a Thursday and Friday weekend: Thu 17, Fri 18, Thu 24, Fri 25 and so on). The chip shows the date it will use. Choose which days count as your weekend in Menu > Settings > More settings > Weekend days (Sat+Sun, Fri+Sat or Thu+Fri).
 - **Checklists.** Add small steps inside a task (passport, charger, clothes). The task shows a tiny "2/5" and the steps are saved in your backup.
 - **Focus timer.** Start a 15, 25 or 45 minute timer from a task. A chime rings at the end and you earn bonus XP. It keeps going if you close the app.
 - **Habit view.** For a repeating task, see a calendar of the last 8 weeks with every day you did it filled in, plus your streak.
@@ -142,7 +142,7 @@ docs/                 install guide pictures and PDF
 
 - **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
 - **Import links from other tools:** `https://1811000.github.io/Daily-Joy/#import=<token>`, where `<token>` is the base64url (no padding) of the UTF-8 JSON array of tasks, for example `[{"Id":"ext-1","Title":"Dentist","Date":"2026-12-12","Time":"10:00"}]`. Fields: `Title` (required), `Date` (`YYYY-MM-DD`, default today), `Time` (`HH:MM`, 24h), `Category` (`general`, `work`, `home`, `health`, `shopping`, `learning` or `fun`), `Priority` (0 low, 1 normal, 2 high), `Notes`, `Done`, and `Id` (letters, digits, `-` and `_`, up to 64). A task whose `Id` is already on the phone is updated, not duplicated. The app's own links gzip the JSON first; the receiver spots the gzip header and accepts both. The app always asks before importing.
-- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26bp` to `dailyjoy-v26bq`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
+- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26bq` to `dailyjoy-v26br`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
 - **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
 
 ---
