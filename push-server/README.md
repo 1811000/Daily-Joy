@@ -54,7 +54,8 @@ You need: a free Cloudflare account, and the iPhone app installed on the Home Sc
 - If something fails, the Worker's **Logs** tab in Cloudflare shows the errors.
 
 ## Update for Basket Joy (one Smart add for both apps)
-The worker gained `/shop`, which does for the shopping list app Basket Joy (https://github.com/1811000/munchie) what `/parse` does for Daily Joy. Both apps use this one Worker, its one AI engine and its one key. Paste the new `worker.js` into Cloudflare (**Edit code**) and **Deploy**. Keys, bindings, storage and alerts stay as they are.
+The worker gained `/shop`, which does for the shopping list app Basket Joy (https://github.com/1811000/munchie) what `/parse` does for Daily Joy. Both apps use this one Worker, its one AI engine and its one key. This version is live since 27 December 2026. To set it up again, paste `worker.js` into Cloudflare (**Edit code**) and **Deploy**; keys, bindings, storage and alerts stay as they are.
+Before replacing the live code, check that it still matches this file: changes made only in Cloudflare would be lost.
 If Smart add was never set up, also do Option A or B under "Update for v26p" below.
 Basket Joy sends the spoken sentence, the date and time, and the id, name, amount and day of up to 60 open items. Nothing is stored except the daily counter, which works per phone and per app.
 
@@ -75,7 +76,7 @@ It can use either of two AI engines. Pick one:
 **Option A: Cloudflare's own AI (no outside account, no key)**
 1. Paste the new `worker.js` into Cloudflare (**Edit code**) and **Deploy**.
 2. On the Worker: **Settings > Bindings > Add > Workers AI**. Variable name: `AI`. Save and deploy.
-3. Optional: a **Text** variable `AI_MODEL` to choose another model (default `@cf/meta/llama-3.3-70b-instruct-fp8-fast`).
+3. Optional: a **Text** variable `AI_MODEL` to choose another model (default `@cf/mistralai/mistral-small-3.1-24b-instruct`).
 4. Check the usage in the Cloudflare dashboard. Workers AI includes a free daily allowance, and paid use is billed by Cloudflare.
 
 **Option B: Claude (higher quality, needs an Anthropic API key)**
