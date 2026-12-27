@@ -384,7 +384,7 @@
       if (showTodo && sTodo.length) html += '<button type="button" class="section-h sec-fold" id="doneFold" aria-expanded="' + (doneFolded ? 'false' : 'true') + '">' + (doneFolded ? '▸' : '▾') + ' Done · ' + sDone.length + '</button>';
       if (!doneFolded) sDone.forEach(function (t) { html += card(t); });
     }
-    $('list').innerHTML = html;
+    paintList(html, vk + '|' + filter + '|' + (catFilter || ''));
 
     var visible = (showTodo ? sTodo.length : 0) + (showDone ? sDone.length : 0);
     var e = $('empty');
@@ -416,6 +416,59 @@
     }
   }
   var badgeShown = -1;
+
+  // Put the cards on screen without rebuilding the ones that did not change. A card that moved glides to its new
+  // place, a new one pops in, a removed one fades out. Another day or filter (a different `where`) just switches.
+  var paintedWhere = null;
+  function paintList(html, where) {
+    var list = $('list'), old = {}, still = where !== paintedWhere || reduced() || !list.animate;
+    paintedWhere = where;
+    var box = list.getBoundingClientRect();
+    Array.prototype.slice.call(list.children).forEach(function (el) {
+      if (!el._key) return;   // a colour strip behind a swipe, or a card on its way out
+      var r = still ? null : el.getBoundingClientRect();
+      old[el._key] = { el: el, x: r && r.left - box.left, y: r && r.top - box.top, w: r && r.width };
+    });
+    var tpl = document.createElement('template'); tpl.innerHTML = html;
+    var next = Array.prototype.map.call(tpl.content.children, function (n) {
+      var k = n.dataset.id || n.id, was = old[k], src = n.outerHTML, el = n;
+      if (was) {
+        el = was.el;
+        if (el._src !== src) {
+          el.className = n.className; el.innerHTML = n.innerHTML;
+          el.style.setProperty('--cc', n.style.getPropertyValue('--cc'));
+          if (n.id) el.setAttribute('aria-expanded', n.getAttribute('aria-expanded'));
+        }
+        was.kept = true;
+      } else if (!still) {
+        el.classList.add('enter');
+        el.addEventListener('animationend', function () { el.classList.remove('enter'); }, { once: true });
+      }
+      el._key = k; el._src = src;
+      return el;
+    });
+    Object.keys(old).forEach(function (k) {
+      var o = old[k]; if (o.kept) return;
+      if (still) { o.el.remove(); return; }
+      o.el._key = ''; o.el.removeAttribute('data-id'); o.el.removeAttribute('id');
+      o.el.style.cssText += ';position:absolute;left:' + o.x + 'px;top:' + o.y + 'px;width:' + o.w + 'px;margin:0;transform:none';
+      o.el.classList.add('leaving');
+      setTimeout(function () { o.el.remove(); }, 200);
+    });
+    var at = list.firstChild;
+    next.forEach(function (el) {
+      while (at && !at._key) at = at.nextSibling;
+      if (el === at) at = at.nextSibling; else list.insertBefore(el, at);
+    });
+    if (still) return;
+    next.forEach(function (el) {
+      var o = old[el._key]; if (!o) return;
+      var dx = o.x - el.offsetLeft, dy = o.y - el.offsetTop;   // offsets ignore a glide or swipe still under way
+      if (Math.abs(dy) < 1) return;
+      if (el._glide) el._glide.cancel();
+      el._glide = el.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px)' }, { transform: 'none' }], { duration: 340, easing: 'cubic-bezier(.25,1,.4,1)' });
+    });
+  }
 
   function card(t) {
     var c = cat(t.Category), p = prio(t.Priority), meta = '', info = [];   // meta: coloured pills for what needs attention, info: one quiet line
@@ -994,10 +1047,11 @@
       celebrate(g);
       if (list.every(function (x) { return x.Done; })) {
         confetti();
-        say('🎉 All done for ' + friendly(parseKey(t.Date)) + '! You’re amazing!' + (special ? ' ' + special : '') + xpTag(g));
-      } else say(special ? special + xpTag(g) : pick(CHEERS) + xpTag(g));
+        say('🎉 All done for ' + friendly(parseKey(t.Date)) + '! You’re amazing!' + (special ? ' ' + special : '') + xpTag(g), null, 3800);
+      } else say(special ? special + xpTag(g) : pick(CHEERS) + xpTag(g), null, special ? 3800 : 0);
     }
     setTimeout(render, t.Done ? 220 : 0);
+    return special;   // news (a level or badge) that another message should not cover
   }
 
   function find(id) { for (var i = 0; i < tasks.length; i++) if (tasks[i].Id === id) return tasks[i]; return null; }
@@ -1566,6 +1620,10 @@
 
   // ---------- Bottom sheets ----------
   var sheetClose = null;
+  var sheetFlush = null;   // Edit task saves by itself: called when its sheet closes, is replaced, or the app goes to the background
+  function flushSheet() { if (sheetFlush) { var f = sheetFlush; sheetFlush = null; f(); } }
+  document.addEventListener('visibilitychange', function () { if (document.hidden && sheetFlush) sheetFlush(true); });
+  window.addEventListener('pagehide', function () { if (sheetFlush) sheetFlush(true); });
   var sheetHideTimer = null;
   // `tab` (upcoming, someday, joy): the sheet sits above the bottom bar, which stays usable
   function markTab(tab) {
@@ -1576,6 +1634,7 @@
     });
   }
   function openSheet(html, mount, tab) {
+    flushSheet();
     if (tab) document.body.dataset.tab = tab; else delete document.body.dataset.tab;
     markTab(tab);
     var s = $('sheet'), b = $('backdrop');
@@ -1590,6 +1649,7 @@
   function closeSheet() {
     var s = $('sheet'), b = $('backdrop');
     if (s.hidden) return;
+    flushSheet();
     s.classList.remove('show'); b.classList.remove('show'); markTab('');
     if (document.activeElement && s.contains(document.activeElement)) document.activeElement.blur();
     clearTimeout(sheetHideTimer);
@@ -2139,45 +2199,67 @@
     g.addEventListener('pointercancel', up);
   }
 
-  // Swipe an idea: right = plan it for today, left = delete (with Undo). The sheet's drag-to-close ignores these rows.
-  (function () {
-    var s = $('sheet'), card = null, sx = 0, sy = 0, dx = 0, dir = null, LIMIT = 90;
-    function reset(c) {
+  // Swiping rows sideways, shared by the task list and the Someday list. The row follows the finger and uncovers a
+  // coloured strip that names the action. A long enough drag or a quick flick does it; anything less springs back.
+  //   rowOf(event) -> the row or null, actionOf(row, dx) -> { cls, e, t } or null, run(id, cls, row), swiped() after any sideways drag
+  function swipeRows(root, rowOf, actionOf, run, swiped) {
+    var row = null, bg = null, act = null, sx = 0, sy = 0, dx = 0, dir = null, trail = [], LIMIT = 80;
+    function letGo() {
+      var c = row, b = bg; row = null; bg = null;
+      if (!c) return;
       c.style.transition = 'transform .2s ease'; c.style.transform = '';
-      delete c.dataset.swipe;
-      setTimeout(function () { c.style.transition = ''; }, 220);
+      if (b) b.classList.add('off');
+      setTimeout(function () { c.style.transition = ''; if (b) b.remove(); }, 220);
     }
-    s.addEventListener('touchstart', function (e) {
-      card = e.touches.length === 1 && $('sdTitle') && !e.target.closest('.sd-grip') ? e.target.closest('.sd-item') : null;
-      if (!card) return;
-      sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; dir = null;
+    function speed() {   // px per ms over the last moments, so a finger that stopped before lifting is not a flick
+      var now = Date.now(), last = trail[trail.length - 1], p = trail.filter(function (q) { return now - q.t < 120; })[0];
+      return p && last !== p ? (last.x - p.x) / Math.max(8, now - p.t) : 0;
+    }
+    root.addEventListener('touchstart', function (e) {
+      letGo();
+      row = e.touches.length === 1 ? rowOf(e) : null;
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; dir = null; act = null; trail = [{ x: sx, t: Date.now() }];
     }, { passive: true });
-    s.addEventListener('touchmove', function (e) {
-      if (!card) return;
-      var ddx = e.touches[0].clientX - sx, ddy = e.touches[0].clientY - sy;
+    root.addEventListener('touchmove', function (e) {
+      if (!row) return;
+      var x = e.touches[0].clientX, ddx = x - sx, ddy = e.touches[0].clientY - sy;
       if (dir === null) {
         if (Math.abs(ddx) < 10 && Math.abs(ddy) < 10) return;
         dir = Math.abs(ddx) > Math.abs(ddy) * 1.4 ? 'h' : 'v';
       }
-      if (dir !== 'h') { card = null; return; }   // a scroll: leave it to the sheet
-      dx = Math.max(-150, Math.min(150, ddx));
-      card.style.transition = 'none';
-      card.style.transform = 'translateX(' + dx + 'px)';
-      card.dataset.swipe = Math.abs(dx) < LIMIT ? 'hint' : (dx > 0 ? 'today' : 'delete');
+      if (dir !== 'h') { row = null; return; }   // a scroll: leave it alone
+      trail.push({ x: x, t: Date.now() }); if (trail.length > 12) trail.shift();
+      act = actionOf(row, ddx);
+      dx = act ? Math.max(-150, Math.min(150, ddx)) : Math.max(-24, Math.min(24, ddx * .25));   // nothing to do that way: it barely gives
+      if (!bg) {
+        bg = document.createElement('div'); bg.setAttribute('aria-hidden', 'true');
+        bg.style.cssText = 'left:' + row.offsetLeft + 'px;top:' + row.offsetTop + 'px;width:' + row.offsetWidth + 'px;height:' + row.offsetHeight + 'px';
+        row.parentNode.insertBefore(bg, row);
+      }
+      var cls = 'swipe-bg' + (act ? ' ' + act.cls + (dx > 0 ? ' right' : '') + (Math.abs(dx) >= LIMIT ? ' ready' : '') : '');
+      if (bg.className !== cls) { bg.className = cls; bg.innerHTML = act ? '<span><i>' + act.e + '</i>' + act.t + '</span>' : ''; }
+      row.style.transition = 'none';
+      row.style.transform = 'translateX(' + dx + 'px)';
     }, { passive: true });
-    function end() {
-      var c = card; card = null;
-      if (!c || dir !== 'h') return;
-      sdSwipeAt = Date.now();
-      var id = c.dataset.id;
-      if (Math.abs(dx) < LIMIT) { reset(c); return; }
-      reset(c);
-      if (dx > 0) { var it = sdFind(id); if (it) { closeSheet(); sdPlanTo(it, key(today())); } }
-      else sdRemove(id);
-    }
-    s.addEventListener('touchend', end, { passive: true });
-    s.addEventListener('touchcancel', function () { if (card) { reset(card); card = null; } }, { passive: true });
-  })();
+    root.addEventListener('touchend', function () {
+      var c = row; if (!c) return;
+      if (dir !== 'h') { row = null; return; }
+      swiped();
+      var v = speed(), flick = Math.abs(dx) > 28 && Math.abs(v) > .35 && (v > 0) === (dx > 0);
+      var go = act && (flick || (Math.abs(dx) >= LIMIT && !(Math.abs(v) > .35 && (v > 0) !== (dx > 0))));   // flicking back cancels
+      letGo();
+      if (go) run(c.dataset.id, act.cls, c);
+    }, { passive: true });
+    root.addEventListener('touchcancel', letGo, { passive: true });
+  }
+
+  // Swipe an idea: right = plan it for today, left = delete (with Undo). The sheet's drag-to-close ignores these rows.
+  swipeRows($('sheet'), function (e) { return $('sdTitle') && !e.target.closest('.sd-grip') ? e.target.closest('.sd-item') : null; }, function (c, dx) {
+    return dx > 0 ? { cls: 'pin', e: '☀️', t: 'Today' } : { cls: 'del', e: '🗑️', t: 'Delete' };
+  }, function (id, act) {
+    if (act === 'del') { sdRemove(id); return; }
+    var it = sdFind(id); if (it) { closeSheet(); sdPlanTo(it, key(today())); }
+  }, function () { sdSwipeAt = Date.now(); });
 
   function somedayTick(id, el) {
     var it = sdFind(id); if (!it) return;
@@ -2566,8 +2648,8 @@
       (t.Done ? '' : '<button type="button" class="btn soft cal-btn" id="eSomeday">💭 Move to Someday</button>') +
       '</details>' +
       '<div class="sheet-actions"><button type="button" class="btn danger" id="eDel" aria-label="Delete">🗑️</button>' +
-        '<button type="button" class="btn soft" id="eCancel">Cancel</button>' +
-        '<button type="button" class="btn primary" id="eSave">Save</button></div>';
+        '<button type="button" class="btn primary" id="eSave">Done</button></div>' +
+      '<p class="muted auto-note">Changes save by themselves.</p>';
     openSheet(html, function (s) {
       // The closed "More options" row says what is already set inside it
       function moreText() {
@@ -2610,7 +2692,6 @@
         if (!d.Time) return;
         addToCalendar({ Id: t.Id, Title: $('eTitle').value.trim() || t.Title, Notes: $('eNotes').value.trim(), Date: d.Date, Time: d.Time });
       };
-      $('eCancel').onclick = closeSheet;
       function drawItems() {
         var box = $('eItems');
         box.innerHTML = d.Items.map(function (x, i) {
@@ -2639,7 +2720,7 @@
         // Only this one (a repeating task keeps repeating). Title, category, priority and notes come along.
         var title = $('eTitle').value.trim() || t.Title;
         var it = normSomeday({ Title: title, Category: d.Category, Priority: d.Priority, Notes: $('eNotes').value.replace(/\s+$/, ''), Order: nextOrder() });
-        closeSheet();
+        commit(true); sheetFlush = null; closeSheet();
         var undo = withUndo('', function () { tasks = tasks.filter(function (x) { return x.Id !== id; }); });
         someday.push(it); saveSomeday();
         say('Moved to Someday 💭', function () {
@@ -2648,28 +2729,43 @@
         });
       };
       $('eDel').onclick = function () {
-        closeSheet();
-        setTimeout(function () { if (t.Series) deleteRepeatSheet(id); else deleteTask(id); }, t.Series ? 350 : 150);
+        commit(true); sheetFlush = null; closeSheet();
+        var x = find(id), rep = x && x.Series;
+        setTimeout(function () { if (rep) deleteRepeatSheet(id); else deleteTask(id); }, rep ? 350 : 150);
       };
-      $('eSave').onclick = function () {
-        var title = $('eTitle').value.trim();
-        if (!title) { $('eTitle').focus(); return; }
-        var moved = d.Date !== t.Date;
-        t.Title = title; t.Notes = $('eNotes').value.replace(/\s+$/, '');
-        t.Date = d.Date; t.Time = d.Time; t.Priority = d.Priority; t.Category = d.Category;
-        t.Nag = !!d.Nag && !!d.Time; t.Top = !!d.Top;
-        var pend = $('eItemNew').value.trim();   // a step typed but not yet added still counts
-        if (pend && d.Items.length < 30) d.Items.push({ T: pend.slice(0, 100), D: false });
-        t.Items = normItems(d.Items);
-        var topMsg = '';
-        if (t.Top) {   // only three can be pinned per day
-          var pinned = tasksOn(t.Date).filter(function (x) { return x !== t && x.Top && !x.Done; });
-          if (pinned.length >= 3) { t.Top = false; topMsg = ' (Top 3 is full for that day)'; }
+      // What the form says now. Only what differs from `saved` is written, so a reminder snoozed meanwhile keeps its new time.
+      function draft() {
+        var items = d.Items.slice(), pend = $('eItemNew').value.trim();   // a step typed but not yet added still counts
+        if (pend && items.length < 30) items.push({ T: pend.slice(0, 100), D: false });
+        return { Title: $('eTitle').value.trim() || (saved ? saved.Title : t.Title), Notes: $('eNotes').value.replace(/\s+$/, ''),
+          Date: d.Date, Time: d.Time, Priority: d.Priority, Category: d.Category, Repeat: d.Repeat,
+          Top: !!d.Top, Nag: !!d.Nag && !!d.Time, Items: JSON.stringify(normItems(items)) };
+      }
+      var saved = draft(), firstDate = t.Date, undoAll = null, topMsg = '';
+      function commit(quiet) {
+        var now = draft(), x = find(id);
+        if (!x) return;
+        var diff = Object.keys(now).filter(function (k) { return now[k] !== saved[k]; });
+        if (diff.length) {
+          if (!undoAll) {
+            var before = snapshot(), seriesBefore = JSON.parse(JSON.stringify(series));
+            undoAll = function () { tasks = before.map(normalize); series = seriesBefore; save(); render(); say('Undone ↩️'); };
+          }
+          diff.forEach(function (k) { if (k === 'Items') x.Items = JSON.parse(now.Items); else if (k !== 'Repeat') x[k] = now[k]; });
+          if (!x.Time) x.Nag = false;
+          topMsg = '';
+          if (x.Top && (diff.indexOf('Top') >= 0 || diff.indexOf('Date') >= 0)) {   // only three can be pinned per day
+            var pinned = tasksOn(x.Date).filter(function (y) { return y !== x && y.Top && !y.Done; });
+            if (pinned.length >= 3) { x.Top = false; topMsg = ' (Top 3 is full for that day)'; }
+          }
+          applyRepeatEdit(x, diff.indexOf('Repeat') >= 0 ? now.Repeat : x.Repeat);
+          saved = now;
+          save(); render();
         }
-        applyRepeatEdit(t, d.Repeat);
-        save(); closeSheet(); render();
-        say((moved ? 'Moved to ' + friendly(parseKey(d.Date)) + ' 📅' : 'Saved ✅') + topMsg);
-      };
+        if (!quiet && undoAll) say((x.Date !== firstDate ? 'Moved to ' + friendly(parseKey(x.Date)) + ' 📅' : 'Saved ✅') + topMsg, undoAll);
+      }
+      sheetFlush = commit;
+      $('eSave').onclick = closeSheet;
       sync();
     });
   }
@@ -3121,14 +3217,15 @@
     var f = $('palFace'); if (!f) return;
     f.classList.remove('hop'); void f.offsetWidth; f.classList.add('hop');
   }
-  // Celebration: confetti, a pal hop and a big pop-up card for a new level and/or new badges.
+  // Celebration: a pal hop, and for a new level also confetti and a big pop-up card. Badges are named in the toast (gameText).
   // g is the result of gameDone / somedayPay ({levelUp, badges}); cards are shown one after another.
   var celQueue = [], celBusy = false, celTimer = 0;
   function celebrate(g) {
     if (!g || !(g.levelUp || (g.badges && g.badges.length))) return;
-    confetti(); palHop();
-    if (g.levelUp) celQueue.push({ cls: 'lvl', e: '⬆️', kick: 'LEVEL UP', title: 'Level ' + g.levelUp, sub: levelTitle(g.levelUp) });
-    (g.badges || []).forEach(function (b) { celQueue.push({ cls: 'bdg', e: b.e, kick: 'NEW BADGE', title: b.n, sub: b.d }); });
+    palHop();
+    if (!g.levelUp) return;   // a badge is told in the small message at the bottom; the big card is for a new level
+    confetti();
+    celQueue.push({ cls: 'lvl', e: '⬆️', kick: 'LEVEL UP', title: 'Level ' + g.levelUp, sub: levelTitle(g.levelUp) });
     if (!celBusy) setTimeout(celNext, 280);
     celBusy = true;
   }
@@ -3901,53 +3998,18 @@
     if (pinned.length >= 3) { say('Top 3 is full for that day. Unpin one first 📌'); return; }
     withUndo('Pinned to the top 📌', function () { t.Top = true; });
   }
-  (function () {
-    var list = $('list'), card = null, sx = 0, sy = 0, dx = 0, dir = null, LIMIT = 90;
-    function reset(c) {
-      c.style.transition = 'transform .2s ease'; c.style.transform = '';
-      delete c.dataset.swipe;
-      setTimeout(function () { c.style.transition = ''; }, 220);
-    }
-    list.addEventListener('touchstart', function (e) {
-      card = e.touches.length === 1 ? e.target.closest('.task') : null;
-      if (!card) return;
-      sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; dir = null;
-    }, { passive: true });
-    list.addEventListener('touchmove', function (e) {
-      if (!card) return;
-      var ddx = e.touches[0].clientX - sx, ddy = e.touches[0].clientY - sy;
-      if (dir === null) {
-        if (Math.abs(ddx) < 10 && Math.abs(ddy) < 10) return;
-        dir = Math.abs(ddx) > Math.abs(ddy) * 1.4 ? 'h' : 'v';
-      }
-      if (dir !== 'h') { card = null; return; }
-      dx = Math.max(-150, Math.min(150, ddx));
-      card.style.transition = 'none';
-      card.style.transform = 'translateX(' + dx + 'px)';
-      var isDone = card.classList.contains('done');
-      var tkn = find(card.dataset.id);
-      card.dataset.swipe = Math.abs(dx) < LIMIT ? 'hint' : (dx > 0 ? (isDone ? 'hint' : (tkn && tkn.Top ? 'unpin' : 'pin')) : (isDone ? 'undo' : 'done'));
-    }, { passive: true });
-    function end() {
-      var c = card; card = null;
-      if (!c || dir !== 'h') return;
-      lastSwipe = Date.now();
-      var id = c.dataset.id;
-      if (Math.abs(dx) < LIMIT) { reset(c); return; }
-      if (dx < 0) {
-        var tk = find(id), wait = tk && !tk.Done ? minutesUntil(tk) : 0;
-        if (tk && tk.Done) { reset(c); toggle(id, c); say(pick(BACK_TO_TODO)); }   // swipe a finished task back onto the to-do list
-        else {
-          reset(c); toggle(id, c);
-          // finished before its time: cheer the early bird (unless the whole day is done; that has its own party)
-          if (wait > 0 && !tasksOn(tk.Date).every(function (x) { return x.Done; })) say(pick(EARLY) + ' — ' + waitText(wait) + ' ahead of time');
-        }
-      }
-      else { reset(c); togglePin(id); }   // the card springs back, then the list re-sorts
-    }
-    list.addEventListener('touchend', end, { passive: true });
-    list.addEventListener('touchcancel', function () { if (card) { reset(card); card = null; } }, { passive: true });
-  })();
+  swipeRows($('list'), function (e) { return e.target.closest('.task[data-id]'); }, function (c, dx) {
+    var t = find(c.dataset.id), done = c.classList.contains('done');
+    if (dx < 0) return done ? { cls: 'undo', e: '↩️', t: 'To do' } : { cls: 'done', e: '✅', t: 'Done' };
+    return done ? null : t && t.Top ? { cls: 'unpin', e: '📌', t: 'Unpin' } : { cls: 'pin', e: '📌', t: 'Pin' };
+  }, function (id, act, c) {
+    if (act === 'pin' || act === 'unpin') { togglePin(id); return; }
+    var tk = find(id); if (!tk) return;
+    if (tk.Done) { toggle(id, c); say(pick(BACK_TO_TODO)); return; }   // swipe a finished task back onto the to-do list
+    var wait = minutesUntil(tk), news = toggle(id, c);
+    // finished before its time: cheer the early bird (unless the whole day is done; that has its own party)
+    if (wait > 0 && !news && !tasksOn(tk.Date).every(function (x) { return x.Done; })) say(pick(EARLY) + ' — ' + waitText(wait) + ' ahead of time');
+  }, function () { lastSwipe = Date.now(); });
 
   $('list').addEventListener('click', function (e) {
     if (e.target.closest('#doneFold')) { lsSet(DONEFOLD, lsGet(DONEFOLD) === '1' ? '0' : '1'); render(); return; }
@@ -4044,16 +4106,19 @@
   // keep the browser chrome colour in step with the theme on first load
   applyPalette(palSaved());
 
-  // Launch splash: let the little show play (about 1.9 s from launch), then zoom it away. A tap skips it.
+  // Launch splash: the little show plays once a day (about 1.9 s from launch), then zooms away; a tap skips it.
+  // Later the same day only the logo shows for a blink (html.quick, set in index.html).
+  var quickOpen = document.documentElement.classList.contains('quick');
+  lsSet('dailyjoy.welcomeDay', new Date().toDateString());
   (function () {
     var sp = $('splash'); if (!sp) return;
     var gone = false;
     function hide() {
       if (gone) return; gone = true;
-      sp.classList.add('gone'); setTimeout(function () { sp.remove(); }, 480);
+      sp.classList.add('gone'); setTimeout(function () { sp.remove(); }, quickOpen ? 220 : 480);
     }
     var since = (window.performance && performance.now) ? performance.now() : 0;
-    setTimeout(hide, reduced() ? 400 : Math.max(300, 1900 - since));
+    setTimeout(hide, quickOpen ? Math.max(60, 350 - since) : reduced() ? 400 : Math.max(300, 1900 - since));
     sp.addEventListener('click', hide);
     sp.addEventListener('touchstart', hide, { passive: true });
   })();
@@ -4063,5 +4128,5 @@
   checkAlarms();
   takeImportHash();   // opened from a backup link
   window.addEventListener('hashchange', function () { takeImportHash(); if (pendingImport && !$('sheet').hidden) closeSheet(); setTimeout(autoPrompts, 400); });
-  setTimeout(autoPrompts, 2600);   // after the splash has gone
+  setTimeout(autoPrompts, quickOpen ? 1200 : 2600);   // after the splash has gone
 })();

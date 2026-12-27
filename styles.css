@@ -372,20 +372,11 @@ body:has(#sheet:not([hidden])) .sticky-add, body:has(#alarm:not([hidden])) .stic
   position: relative; display: flex; align-items: flex-start; gap: 12px;
   padding: 14px 14px 14px 18px; border-radius: var(--radius);
   background: var(--card); box-shadow: var(--shadow); border: 1px solid var(--border);
-  overflow: hidden; animation: pop .35s cubic-bezier(.3,1.4,.5,1) both;
+  overflow: hidden;
 }
 .task::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: var(--cc); }
 .task:active { background: var(--card-2); }
 .task { touch-action: pan-y; }
-.task[data-swipe]::after {
-  position: absolute; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 16px;
-  font-weight: 800; font-size: calc(14px * var(--fs)); color: #fff; z-index: 2;
-}
-.task[data-swipe="hint"]::after { content: "↔"; right: 0; left: 0; justify-content: center; color: var(--sub); background: color-mix(in srgb, var(--card) 70%, transparent); }
-.task[data-swipe="done"]::after { content: "✅ Done"; left: 0; right: 0; justify-content: flex-end; background: var(--success); }
-.task[data-swipe="undo"]::after { content: "↩️ Back to to-do"; left: 0; right: 0; justify-content: flex-end; background: var(--accent2); }
-.task[data-swipe="pin"]::after { content: "📌 Pin to top"; left: 0; right: 0; justify-content: flex-start; background: var(--accent); }
-.task[data-swipe="unpin"]::after { content: "📌 Unpin"; left: 0; right: 0; justify-content: flex-start; background: var(--accent2); }
 .task.nope { animation: nope .55s ease; }
 @keyframes nope { 0%, 100% { transform: translateX(0); } 15% { transform: translateX(-12px) rotate(-1deg); } 35% { transform: translateX(10px) rotate(1deg); } 55% { transform: translateX(-7px); } 75% { transform: translateX(4px); } }
 .task.done { opacity: .62; }
@@ -550,13 +541,6 @@ textarea.field { resize: vertical; min-height: 84px; }
 button.sd-head { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 10px 4px 2px; cursor: pointer; font: inherit; }
 .sd-item { touch-action: pan-y; transition: transform .2s ease; }
 .sd-item.sd-lift { box-shadow: var(--shadow); z-index: 3; opacity: .95; transition: none; }
-.sd-item[data-swipe]::after {
-  position: absolute; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 16px;
-  font-weight: 800; font-size: calc(14px * var(--fs)); color: #fff; z-index: 2;
-}
-.sd-item[data-swipe="hint"]::after { content: "↔"; right: 0; left: 0; justify-content: center; color: var(--sub); background: color-mix(in srgb, var(--card) 70%, transparent); }
-.sd-item[data-swipe="today"]::after { content: "☀️ Plan for today"; left: 0; right: 0; justify-content: flex-start; background: var(--accent); }
-.sd-item[data-swipe="delete"]::after { content: "🗑️ Delete"; left: 0; right: 0; justify-content: flex-end; background: var(--danger); }
 .sd-grip { flex: 0 0 auto; touch-action: none; cursor: grab; color: var(--sub); font-size: calc(16px * var(--fs)); line-height: 1; padding: 8px 4px; user-select: none; }
 .sd-item .sd-go { margin-left: 2px; }
 .sd-donerow { font-size: calc(14px * var(--fs)); padding: 6px 4px; border-bottom: 1px solid var(--border); }
@@ -1061,3 +1045,27 @@ html[data-text="xl"] .sheet .pal-grid { grid-template-columns: repeat(3, 1fr); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- v26bw: smoother ---------- */
+/* Cards stay put when the list redraws; only new ones pop in and removed ones fade out (paintList in app.js) */
+.list, .sd-group { position: relative; }
+.task.enter { animation: pop .35s cubic-bezier(.3,1.4,.5,1) both; }
+.task.leaving, .sec-fold.leaving { pointer-events: none; animation: leave .2s ease both; }
+@keyframes leave { to { opacity: 0; transform: scale(.97); } }
+/* The coloured strip a swiped row uncovers */
+.swipe-bg { position: absolute; display: flex; align-items: center; justify-content: flex-end; padding: 0 12px; border-radius: var(--radius); overflow: hidden; color: #fff; transition: opacity .2s ease; }
+.swipe-bg.right { justify-content: flex-start; }
+.swipe-bg span { display: grid; justify-items: center; min-width: 48px; font-size: calc(12.5px * var(--fs)); font-weight: 800; line-height: 1.25; opacity: .85; transform: scale(.86); transition: transform .16s cubic-bezier(.3,1.6,.5,1), opacity .16s; }
+.swipe-bg i { font-style: normal; font-size: calc(20px * var(--fs)); }
+.swipe-bg.ready span { opacity: 1; transform: scale(1.1); }
+.swipe-bg.done { background: #15803d; }
+.swipe-bg.undo span { grid-auto-flow: column; align-items: center; gap: 6px; }   /* finished cards are low */
+.swipe-bg.undo, .swipe-bg.unpin { background: #5b5470; }
+.swipe-bg.pin { background: #c2255c; }
+.swipe-bg.del { background: #c62828; }
+.swipe-bg.off { opacity: 0; }
+.auto-note { text-align: center; margin: 8px 0 0; }
+/* Opening again the same day: just the logo, for a blink */
+html.quick .splash, html.quick .splash * { animation: none !important; }
+html.quick .splash { transition-duration: .2s; }
+html.quick .sp-float, html.quick .sp-burst, html.quick .sp-tag { display: none; }
