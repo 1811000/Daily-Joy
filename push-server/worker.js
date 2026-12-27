@@ -243,6 +243,8 @@ const SHOP_SCHEMA = {
   required: ['items'],
   additionalProperties: false
 };
+// Chosen by testing: it understood Egyptian Arabic best, and always finished its answer. A variable SHOP_MODEL picks another.
+const SHOP_AI = { model: '@cf/openai/gpt-oss-120b', max_tokens: 3000, reasoning_effort: 'low' };
 const SHOP_RULES = [
   'You turn one spoken sentence into items for a personal shopping list app. The sentence comes from speech recognition, so it may lack commas and hold filler words.',
   'Return every thing to buy as its own item, in the order said. "milk eggs and bread" is three items. Keep one product whole: "salt and vinegar chips", "mac and cheese", "peanut butter" and "olive oil" are one item each.',
@@ -261,7 +263,8 @@ const SHOP_RULES = [
   'If nothing in the sentence is about shopping, return an empty list.',
   'Every product said must come back once: a sentence can both add new things and tick off or remove old ones. An amount, day, repeat or price belongs only to the product it was said with, unless a day clearly covers the whole list.',
   'Example with "id a1: Butter" on the list: "a kilo of onions for monday and i already got the butter" gives two items: "add" Onions, qty "1 kg", date of Monday; and "bought" with id "a1", qty "", date "".',
-  'Example: "we need jam a dozen oranges and tea every month" gives three items: Jam with qty "" and repeat "", Oranges with qty "12" and repeat "", Tea with qty "" and repeat "monthly". No day was said, so every date is "".'
+  'Example: "we need jam a dozen oranges and tea every month" gives three items: Jam with qty "" and repeat "", Oranges with qty "12" and repeat "", Tea with qty "" and repeat "monthly". No day was said, so every date is "".',
+  'Egyptian Arabic is common: "نص" is 0.5, "ربع" 0.25, "دستة" 12 (never 6), "بمية" price 100, "بمتين" price 200, "بخمسين" price 50; "بكرة" is tomorrow; "جبت" or "اشتريت" means "bought" when the thing is on the list; "شيل" or "مش عايزة" means "remove"; "نفسي في" means "wish"; "ضروري" is high and "مش مستعجلة" is low priority, still an item to add. "ة" and "ه", and "أ" and "ا", are the same letter when matching.'
 ].join('\n');
 
 // "By June" means the next June, also when the AI picks one that has passed.
@@ -288,7 +291,7 @@ async function parseShopping(body, env, request) {
     (open.length ? '\n\nOn the list now:\n' + open.map(function (o) {
       return '- id ' + o.id + ': ' + line(o.name, 80) + (o.qty ? ', amount ' + line(o.qty, 20) : '') + (o.date ? ', for ' + line(o.date, 10) : '');
     }).join('\n') : '') + '\n\nSentence:\n' + text;
-  const data = await askAI(env, question, SHOP_RULES, SHOP_SCHEMA);
+  const data = await askAI(env, question, SHOP_RULES, SHOP_SCHEMA, Object.assign({}, SHOP_AI, env.SHOP_MODEL ? { model: env.SHOP_MODEL } : {}));
   if (!data || data.error) {
     await giveBack();
     return reply({ error: (data && data.error) || 'bad_output' }, (data && data.status) || 502);
@@ -427,8 +430,9 @@ function upcomingDays(now) {
 }
 
 // Claude when its key is set (best quality); otherwise Cloudflare's own AI, which needs no outside account.
-function askAI(env, question, rules, schema) {
-  return env.ANTHROPIC_API_KEY ? askClaude(env, question, rules, schema) : askWorkersAI(env, question, rules, schema);
+// options: a model, max_tokens and reasoning_effort for Cloudflare's AI, when the usual ones don't fit.
+function askAI(env, question, rules, schema, options) {
+  return env.ANTHROPIC_API_KEY ? askClaude(env, question, rules, schema) : askWorkersAI(env, question, rules, schema, options);
 }
 
 // Claude (Opus 5.5 unless SMART_MODEL says otherwise). Returns the parsed object, or { error, status }.
@@ -462,16 +466,17 @@ async function askClaude(env, question, rules, schema) {
 }
 
 // Cloudflare Workers AI (needs an AI binding named AI). Its JSON mode returns the parsed object under "response".
-async function askWorkersAI(env, question, rules, schema) {
+async function askWorkersAI(env, question, rules, schema, options) {
   let out;
   try {
-    out = await env.AI.run(env.AI_MODEL || '@cf/mistralai/mistral-small-3.1-24b-instruct', {
+    out = await env.AI.run((options && options.model) || env.AI_MODEL || '@cf/mistralai/mistral-small-3.1-24b-instruct', Object.assign({
       messages: [{ role: 'system', content: rules }, { role: 'user', content: question }],
       response_format: { type: 'json_schema', json_schema: schema },
-      max_tokens: 1500
-    });
+      max_tokens: (options && options.max_tokens) || 1500
+    }, options && options.reasoning_effort ? { reasoning_effort: options.reasoning_effort } : {}));
   } catch (e) { return { error: 'upstream_ai', status: 502 }; }
-  const data = out && out.response;
+  const choice = out && out.choices && out.choices[0];   // some models answer in this shape
+  const data = out && (out.response || (choice && choice.message && choice.message.content));
   if (data && typeof data === 'object') return data;
   try { return JSON.parse(String(data || '')); } catch (e) { return { error: 'bad_output', status: 502 }; }
 }
