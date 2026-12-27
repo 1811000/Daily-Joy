@@ -27,6 +27,7 @@
     var z = null;
     try { z = localStorage.getItem('dailyjoy.textSize'); } catch (e) {}
     if (z === 'l' || z === 'xl') document.documentElement.dataset.text = z;
+    try { if (localStorage.getItem('dailyjoy.welcomeDay') === new Date().toDateString()) document.documentElement.classList.add('quick'); } catch (e) {}
   })();
 </script>
 </head>
