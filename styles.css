@@ -991,6 +991,12 @@ body[data-tab] .sheet { bottom: calc(var(--tabs) + env(safe-area-inset-bottom));
 .sticky-add { left: max(calc(12px + env(safe-area-inset-left)), calc(50% - 268px)); right: max(calc(12px + env(safe-area-inset-right)), calc(50% - 268px)); bottom: calc(var(--tabs) + 10px + env(safe-area-inset-bottom)); }
 .toast { bottom: calc(var(--tabs) + 78px + env(safe-area-inset-bottom)); }
 
+/* The page behind an open pop-up stays still (touch is handled in app.js, this is for a mouse wheel) */
+@media (hover: hover) { html:has(#sheet:not([hidden])), html:has(#alarm:not([hidden])) { overflow: hidden; } }
+/* Keyboard open: the pop-up sits on top of it */
+html.kb .sheet, html.kb body[data-tab] .sheet { bottom: var(--kb); height: auto; max-height: calc(var(--vvh) - 16px); scroll-padding-bottom: 90px; }
+html.kb body[data-tab] .tabs { z-index: 39; }
+
 /* Add box: one line, the buttons appear when it is tapped */
 .add-card { padding: 8px 0; }
 .add-card.open { padding-bottom: 12px; }
