@@ -451,7 +451,7 @@ async function hear(body, env, request) {
     return { text: String((out && out.text) || '').replace(/\s+/g, ' ').trim().slice(0, 600), language: String((out && out.transcription_info && out.transcription_info.language) || '').slice(0, 12) };
   };
   try {
-    let got = await listen('');
+    let got = await listen(body.language === 'ar' || body.language === 'en' ? body.language : '');   // a language only when the person chose one
     // Only Arabic and English are spoken here. A short Arabic sentence can be mistaken for Persian or Urdu, so another language gets a second try.
     if (got.text && got.language && !/^(ar|en)/i.test(got.language)) got = await listen(/[\u0600-\u06FF]/.test(got.text) ? 'ar' : 'en');
     // With no speech in it, the model can answer with a line it knows from video subtitles.
