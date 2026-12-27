@@ -436,8 +436,6 @@ function upcomingDays(now) {
   return lines.join('\n');
 }
 
-// Claude when its key is set (best quality); otherwise Cloudflare's own AI, which needs no outside account.
-// options: a model, max_tokens and reasoning_effort for Cloudflare's AI, when the usual ones don't fit.
 // ---------- Listening: a short recording in, the words out ----------
 // The recording is a small WAV file in base64. It is passed to Cloudflare's own speech model and not kept.
 const MAX_AUDIO = 1500000;   // about 35 seconds of 16 kHz sound
@@ -465,6 +463,8 @@ async function hear(body, env, request) {
   }
 }
 
+// Claude when its key is set (best quality); otherwise Cloudflare's own AI, which needs no outside account.
+// options: a model, max_tokens and reasoning_effort for Cloudflare's AI, when the usual ones don't fit.
 function askAI(env, question, rules, schema, options) {
   return env.ANTHROPIC_API_KEY ? askClaude(env, question, rules, schema) : askWorkersAI(env, question, rules, schema, options);
 }
