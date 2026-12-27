@@ -449,7 +449,7 @@ html[data-theme="dark"] .toast button { color: #c2185b; }
 .backdrop.show { opacity: 1; }
 .sheet {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 51;
-  max-width: 560px; margin: 0 auto; max-height: 88vh; max-height: 90dvh; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  max-width: 560px; margin: 0 auto; max-height: 88vh; max-height: 90dvh; overflow: hidden auto; touch-action: pan-y; -webkit-overflow-scrolling: touch;
   background: var(--card); color: var(--text);
   border-radius: 26px 26px 0 0; box-shadow: var(--shadow-lg);
   padding: 8px 18px calc(34px + env(safe-area-inset-bottom));
@@ -1069,3 +1069,26 @@ html[data-text="xl"] .sheet .pal-grid { grid-template-columns: repeat(3, 1fr); }
 html.quick .splash, html.quick .splash * { animation: none !important; }
 html.quick .splash { transition-duration: .2s; }
 html.quick .sp-float, html.quick .sp-burst, html.quick .sp-tag { display: none; }
+
+/* ---------- v26bx: nothing in a pop-up can be dragged sideways ---------- */
+/* iPhone gives date and time boxes a width of their own, wider than their place, which let the whole pop-up slide */
+.sheet input.field { min-width: 0; max-width: 100%; }
+.sheet input.field[type="date"], .sheet input.field[type="time"] { -webkit-appearance: none; appearance: none; }
+.sheet .row > input.field { flex: 1 1 0; width: 0; }
+.field::-webkit-date-and-time-value { text-align: left; }
+/* Long words and long button names stay inside too */
+.sheet { overflow-wrap: anywhere; }
+.opt .ol { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sheet-actions .btn { min-width: 0; padding: 0 10px; white-space: normal; line-height: 1.15; overflow-wrap: normal; }
+.pal-info { flex: 0 1 92px; }
+.pal-bar { width: auto; }
+html[data-text="xl"] .sheet .cat-grid button { font-size: min(calc(12.5px * var(--fs)), 3.7vw); }
+/* Small round boxes and day links: easier to hit than they look */
+.check, .cl-box { position: relative; }
+.check::before, .cl-box::before { content: ""; position: absolute; inset: -9px; }
+button.late-day { min-height: 36px; }
+.toast span { min-width: 0; overflow-wrap: anywhere; }
+.toast button { flex: none; }
+.sheet-actions .btn { flex: 1 1 auto; }
+.opt .os { overflow-wrap: normal; }
+@media (max-width: 360px) { html[data-text="xl"] .sheet .row:has(> #eDate) { flex-wrap: wrap; } html[data-text="xl"] .sheet .row > :is(#eDate, #eTime) { flex-basis: 100%; } }
