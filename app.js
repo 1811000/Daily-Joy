@@ -156,6 +156,7 @@
       return tx ? { T: tx, D: !!(x && x.D) } : null;
     }).filter(Boolean);
   }
+  function photoId(p) { return typeof p === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(p) ? p : ''; }
   function normalize(t) {
     var sid = t.Series ? String(t.Series) : '';
     return {
@@ -172,7 +173,10 @@
       Category: cat(t.Category).key,
       Top: !!t.Top,       // pinned to the top of its day (max 3)
       Nag: !!t.Nag,       // keeps reminding every 5-10 minutes until it is done
-      Items: normItems(t.Items)
+      Items: normItems(t.Items),
+      Emoji: oneEmoji(t.Emoji),   // picked by hand; empty means found from the title
+      Photo: photoId(t.Photo),    // its picture is in the phone's photo store
+      Basket: !!t.Basket          // its shopping went to Basket Joy
     };
   }
   function load() {
@@ -258,7 +262,7 @@
         s.Through = k; changed = true;
         if (k < tk) continue;
         if (!tasks.some(function (x) { return x.Series === id && x.Date === k; })) {
-          tasks.push(normalize({ Title: s.Title, Notes: s.Notes, Date: k, Time: s.Time, Priority: s.Priority, Category: s.Category, Nag: s.Nag,
+          tasks.push(normalize({ Title: s.Title, Notes: s.Notes, Date: k, Time: s.Time, Priority: s.Priority, Category: s.Category, Nag: s.Nag, Emoji: s.Emoji, Photo: s.Photo,
                                  Series: id, Repeat: s.Rule, Created: nowTicks() }));
         }
       }
@@ -269,7 +273,7 @@
   function startSeries(t, rule) {
     var id = newId();
     t.Series = id; t.Repeat = rule;
-    series[id] = { Rule: rule, Title: t.Title, Notes: t.Notes, Time: t.Time, Priority: t.Priority, Category: t.Category, Nag: t.Nag, Anchor: t.Date, Through: t.Date };
+    series[id] = { Rule: rule, Title: t.Title, Notes: t.Notes, Time: t.Time, Priority: t.Priority, Category: t.Category, Nag: t.Nag, Emoji: t.Emoji, Photo: t.Photo, Anchor: t.Date, Through: t.Date };
   }
   // "Gym every Monday at 6pm" -> { rest: "Gym at 6pm", rule: "weekly", weekday: 1 }
   var EVERY_RX = /(?:^|\s)(?:every|each)\s+(day|weekdays?|week|month|(?:sun|mon|tues|wednes|thurs|fri|satur)day)(?=\s|$|[.,!?])/i;
@@ -379,6 +383,11 @@
       var on = b.dataset.f === filter && !(b.dataset.f === 'all' && catFilter); b.classList.toggle('on', on); b.setAttribute('aria-selected', on);
     });
 
+    // one-tap helpers, only on today's page and only when there is something open
+    var openNow = n === 0 ? late.length + total - done : 0;
+    $('nowBtn').hidden = !openNow; $('planBtn').hidden = !openNow || new Date().getHours() < 17;
+    $('quickRow').hidden = !openNow;
+
     $('filterRow').hidden = !total;
     renderCats(dayTasks);
 
@@ -399,7 +408,7 @@
     e.hidden = visible > 0;
     if (!visible) {
       var em;
-      if (!total) em = [xe(palChoice(), '🎄'), 'A fresh, empty day!', 'Type a task above, or tap the mic and say it ✨'];
+      if (!total) em = [xe('<span class="pal-big">' + palDraw() + '</span>', '🎄'), 'A fresh, empty day!', 'Type a task above, or tap the mic and say it ✨'];
       else if (filter === 'todo' && !sTodo.length && !catFilter) em = [xe('🎉', '🎁'), 'Nothing left to do!', 'Everything here is done. Treat yourself 🍦'];
       else if (filter === 'done' && !sDone.length && !catFilter) em = [xe('💪', '⛄'), 'Nothing finished yet', 'You’ve got this. Pick one small task to start!'];
       else em = [xe('🔍', '🔔'), 'Nothing here', 'Try another filter'];
@@ -492,6 +501,8 @@
       var itDone = t.Items.filter(function (x) { return x.D; }).length;
       info.push(itDone + '/' + t.Items.length + ' steps');
     }
+    if (t.Basket && !t.Done) info.push('In Basket Joy');
+    if (!t.Done && !t.Basket && basketItems(t).length) meta += '<button type="button" class="tag t-basket">🧺 Send to Basket Joy</button>';
     if (t.Nag && !t.Done && t.Time) info.push('<span aria-label="Keeps reminding">🔔</span>');
     return '<article class="task' + (t.Done ? ' done' : '') + '" data-id="' + t.Id + '" style="--cc:' + c.color + '">' +
       '<button type="button" class="check" aria-label="' + (t.Done ? 'Mark not done' : 'Mark done') + '"></button>' +
@@ -499,7 +510,7 @@
       (t.Notes ? '<div class="t-notes">' + esc(t.Notes.split('\n')[0]) + '</div>' : '') +
       '<div class="t-info">' + info.map(function (x) { return '<span>' + x + '</span>'; }).join('') + '</div>' +
       (meta ? '<div class="t-meta">' + meta + '</div>' : '') + '</div>' +
-      '<div class="badge" aria-hidden="true">' + c.emoji + '</div></article>';
+      '<div class="badge' + (t.Photo && picUrl[t.Photo] ? ' photo' : '') + '" aria-hidden="true">' + picOf(t) + '</div></article>';
   }
 
   function renderWeek() {
@@ -1164,7 +1175,7 @@
       (sid && REPEAT[c.Repeat] && loadTrash().filter(function (r) { return r.t.Series === sid && r.at === rec.at; }).length > 1);
     if (sid && !series[sid] && stopped) {
       var s = rec.s && REPEAT[rec.s.Rule] ? JSON.parse(JSON.stringify(rec.s))
-        : { Rule: c.Repeat, Title: c.Title, Notes: c.Notes, Time: c.Time, Priority: c.Priority, Category: c.Category, Nag: c.Nag, Anchor: c.Date };   // older trash: rebuild the recipe from the task
+        : { Rule: c.Repeat, Title: c.Title, Notes: c.Notes, Time: c.Time, Priority: c.Priority, Category: c.Category, Nag: c.Nag, Emoji: c.Emoji, Photo: c.Photo, Anchor: c.Date };   // older trash: rebuild the recipe from the task
       s.Through = validDate(c.Date) ? c.Date : key(today());
       series[sid] = s;
     }
@@ -1288,7 +1299,7 @@
     late.forEach(function (t) {
       if (t.Date !== last) { last = t.Date; html += '<button type="button" class="section-h late-day" data-d="' + t.Date + '">' + esc(friendly(parseKey(t.Date))) + ' ›</button>'; }
       var c = cat(t.Category);
-      html += '<button type="button" class="sr-row" data-id="' + t.Id + '" style="--cc:' + c.color + '"><span class="sr-t">' + c.emoji + ' ' + esc(t.Title) + '</span><span class="sr-s">' + esc((t.Time ? timeDisp(t.Time) + ' · ' : '') + 'Bring to today ☀️') + '</span></button>';
+      html += '<button type="button" class="sr-row" data-id="' + t.Id + '" style="--cc:' + c.color + '"><span class="sr-t">' + picMini(t) + ' ' + esc(t.Title) + '</span><span class="sr-s">' + esc((t.Time ? timeDisp(t.Time) + ' · ' : '') + 'Bring to today ☀️') + '</span></button>';
     });
     html += '</div><div class="sheet-actions"><button type="button" class="btn primary" id="lateAll">Bring all ' + late.length + ' to today</button><button type="button" class="btn soft" id="lateClose">Close</button></div>';
     openSheet(html, function (s) {
@@ -1352,7 +1363,7 @@
   function profileExport() {
     return { Id: 'dj-profile', Title: 'Daily Joy profile (level, badges, theme)', Notes: '', Date: key(today()), Time: '', Priority: 1, Done: true,
       Created: nowTicks(), Category: 'general',
-      Profile: { v: 1, game: game, palette: palSaved(), theme: savedTheme() || '', pal: palChoice() } };
+      Profile: { v: 1, game: game, palette: palSaved(), theme: savedTheme() || '', pal: palChoice(), wear: wear() } };
   }
   // The repeat recipes, so repeats keep going after an import on a new phone (task-shaped, like the profile).
   function seriesExport() {
@@ -1362,14 +1373,14 @@
   // A repeat recipe from a file, cleaned; null when it is not usable.
   function normSeries(s) {
     if (!s || typeof s !== 'object' || !REPEAT[s.Rule] || !validDate(s.Through)) return null;
-    var t = normalize({ Title: s.Title, Notes: s.Notes, Date: s.Through, Time: s.Time, Priority: s.Priority, Category: s.Category, Nag: s.Nag });
-    return { Rule: s.Rule, Title: t.Title, Notes: t.Notes, Time: t.Time, Priority: t.Priority, Category: t.Category, Nag: t.Nag,
+    var t = normalize({ Title: s.Title, Notes: s.Notes, Date: s.Through, Time: s.Time, Priority: s.Priority, Category: s.Category, Nag: s.Nag, Emoji: s.Emoji, Photo: s.Photo });
+    return { Rule: s.Rule, Title: t.Title, Notes: t.Notes, Time: t.Time, Priority: t.Priority, Category: t.Category, Nag: t.Nag, Emoji: t.Emoji, Photo: t.Photo,
       Anchor: validDate(s.Anchor) ? s.Anchor : s.Through, Through: s.Through };
   }
   // Restores a profile from a backup. Progress is merged (never lowered); theme and companion are taken from the backup.
   // Returns a function that puts everything back as it was.
   function applyProfile(p) {
-    var before = { game: JSON.stringify(game), palette: lsGet(PALKEY_THEME), theme: lsGet(THEME), pal: lsGet(PALKEY) };
+    var before = { game: JSON.stringify(game), palette: lsGet(PALKEY_THEME), theme: lsGet(THEME), pal: lsGet(PALKEY), wear: lsGet(WEAR) };
     if (p.game && typeof p.game === 'object') {
       var g = normGame(p.game);
       ['xp', 'total', 'high', 'perfect'].forEach(function (f) { game[f] = Math.max(game[f], g[f]); });
@@ -1379,12 +1390,13 @@
     }
     if (PALETTES.some(function (x) { return x.id === p.palette; })) { lsSet(PALKEY_THEME, p.palette === 'candy' ? '' : p.palette); applyPalette(p.palette); }
     if (PALS.indexOf(p.pal) >= 0) lsSet(PALKEY, p.pal);
+    if (p.wear && typeof p.wear === 'object') lsSet(WEAR, JSON.stringify({ hat: String(p.wear.hat === undefined ? 'auto' : p.wear.hat).slice(0, 20), room: String(p.wear.room || 'auto').slice(0, 20) }));
     if (p.theme === 'light' || p.theme === 'dark') setTheme(p.theme);
     else { lsSet(THEME, ''); applyTheme(sysDark.matches ? 'dark' : 'light'); }
     render();
     return function () {
       game = normGame(JSON.parse(before.game)); saveGame();
-      lsSet(PALKEY_THEME, before.palette); lsSet(THEME, before.theme); lsSet(PALKEY, before.pal);
+      lsSet(PALKEY_THEME, before.palette); lsSet(THEME, before.theme); lsSet(PALKEY, before.pal); lsSet(WEAR, before.wear || '');
       applyPalette(palSaved()); applyTheme(savedTheme() || (sysDark.matches ? 'dark' : 'light'));
     };
   }
@@ -1596,7 +1608,10 @@
   }
 
   function exportTasks() {
-    var json = JSON.stringify(backupList(), null, 2);
+    var used = picUsed(), mine = {}, all = backupList();
+    Object.keys(used).forEach(function (id) { if (picData[id]) mine[id] = picData[id]; });
+    if (Object.keys(mine).length) all.push({ Id: 'dj-photos', Title: 'Daily Joy photos', Notes: '', Date: key(today()), Time: '', Priority: 1, Done: true, Created: nowTicks(), Category: 'general', Photos: mine });   // only in the file: a code or link would get far too long
+    var json = JSON.stringify(all, null, 2);
     var name = 'daily-joy-tasks-' + key(today()) + '.json';
     var file;
     try { file = new File([json], name, { type: 'application/json' }); } catch (e) { file = null; }
@@ -1624,6 +1639,13 @@
         data.forEach(function (raw) {
           if (!raw || typeof raw !== 'object') return;
           if (raw.Profile && typeof raw.Profile === 'object') { profile = raw.Profile; return; }
+          if (raw.Id === 'dj-photos') {
+            if (raw.Photos && typeof raw.Photos === 'object') Object.keys(raw.Photos).slice(0, 2000).forEach(function (id) {
+              var p = raw.Photos[id];
+              if (photoId(id) && !picUrl[id] && typeof p === 'string' && /^data:image\/jpeg;base64,[A-Za-z\d+\/=]+$/.test(p)) picSave(id, p).then(render, function () {});
+            });
+            return;
+          }
           if (raw.Id === 'dj-repeats') {
             if (raw.Repeats && typeof raw.Repeats === 'object' && !Array.isArray(raw.Repeats)) Object.keys(raw.Repeats).forEach(function (sid) {
               var s = /^[A-Za-z0-9_-]{1,64}$/.test(sid) && normSeries(raw.Repeats[sid]);
@@ -2027,6 +2049,7 @@
       Title: String(o.Title || '').trim().slice(0, 200) || 'Untitled',
       Category: cat(o.Category).key,
       Priority: [0, 1, 2].indexOf(+o.Priority) >= 0 ? +o.Priority : 1,
+      Emoji: oneEmoji(o.Emoji), Photo: photoId(o.Photo),
       MaybeBy: /^\d{4}-(0[1-9]|1[0-2])$/.test(String(o.MaybeBy || '')) ? String(o.MaybeBy) : '',
       Notes: String(o.Notes || '').slice(0, 5000),
       Order: +o.Order || 0,          // position inside its category (only for ideas without a "maybe by" month)
@@ -2065,7 +2088,7 @@
   function sdExport(s) {
     // Task-shaped, so older versions and the PC app still read the file (they show it as a task for today).
     return { Id: s.Id, Title: s.Title, Notes: s.Notes, Date: key(today()), Time: '', Priority: s.Priority, Done: false,
-             Created: s.Created, Category: s.Category, Someday: true, MaybeBy: s.MaybeBy, Order: s.Order };
+             Created: s.Created, Category: s.Category, Someday: true, MaybeBy: s.MaybeBy, Order: s.Order, Emoji: s.Emoji, Photo: s.Photo };
   }
   function dnExport(d) {
     return { Id: d.Id, Title: d.Title, Notes: '', Date: d.Done, Time: '', Priority: 1, Done: true, Created: 0,
@@ -2124,7 +2147,7 @@
 
   // Planning an idea onto a day: used by "Do it on…", the plan sheet and swipe right.
   function sdPlanTo(it, dk) {
-    var t = normalize({ Title: it.Title, Category: it.Category, Priority: it.Priority, Date: dk, Notes: it.Notes });
+    var t = normalize({ Title: it.Title, Category: it.Category, Priority: it.Priority, Date: dk, Notes: it.Notes, Emoji: it.Emoji, Photo: it.Photo });
     tasks.push(t);
     someday = someday.filter(function (x) { return x.Id !== it.Id; });
     saveSomeday(); save();
@@ -2173,7 +2196,7 @@
           if (x.Notes) meta.push('📝 note');
           return '<div class="sd-item' + (free ? ' sd-free' : '') + '" data-id="' + x.Id + '" style="--cc:' + c.color + '">' +
             '<button type="button" class="check" data-id="' + x.Id + '" data-a="done" aria-label="Mark done"></button>' +
-            '<div class="sd-body" data-id="' + x.Id + '" data-a="edit"><div class="t-title">' + esc(x.Title) + '</div>' +
+            '<div class="sd-body" data-id="' + x.Id + '" data-a="edit"><div class="t-title">' + picMini(x) + ' ' + esc(x.Title) + '</div>' +
               (meta.length ? '<div class="muted sd-sub">' + esc(meta.join(' · ')) + '</div>' : '') + '</div>' +
             (free ? '<span class="sd-grip" title="Drag to reorder" aria-label="Drag to reorder">⋮⋮</span>' : '') +
             '<button type="button" class="btn soft small sd-go" data-id="' + x.Id + '" data-a="plan">Do it on…</button></div>';
@@ -2401,7 +2424,7 @@
         // Taken off "maybe by": it joins the bottom of its category's own order.
         var order = (it.MaybeBy && !month) ? nextOrder() : it.Order;
         var n = normSomeday({ Id: it.Id, Title: title, Category: d.Category, Priority: d.Priority, MaybeBy: month,
-          Notes: $('sdeNotes').value.replace(/\s+$/, ''), Order: order, Created: it.Created });
+          Notes: $('sdeNotes').value.replace(/\s+$/, ''), Order: order, Created: it.Created, Emoji: it.Emoji, Photo: it.Photo });
         Object.assign(it, n); saveSomeday();
         somedaySheet('Saved ✨');
       };
@@ -2445,6 +2468,8 @@
     switch (a) {
       case 'palette': return [a, '🎨', 'Themes and text size', paletteObj().n + ' · ' + (savedTheme() === 'dark' ? 'Dark' : savedTheme() === 'light' ? 'Light' : 'Auto')];
       case 'search': return [a, '🔍', 'Search', 'Tasks, notes, ideas'];
+      case 'plan': return [a, '🌅', 'Plan tomorrow', 'One by one'];
+      case 'basket': return [a, '🧺', 'Basket Joy', basketCode() ? 'Connected' : 'Not connected'];
       case 'move': return [a, '➡️', 'Move unfinished to tomorrow', ''];
       case 'trash': return [a, '♻️', 'Recently removed', trashCount() ? trashCount() + (trashCount() === 1 ? ' task' : ' tasks') : 'Get tasks back'];
       case 'recap': return [a, '📊', 'Weekly recap', 'See your week'];
@@ -2570,7 +2595,7 @@
         var c = cat(t.Category), bits = [];
         if (t.Time) bits.push(timeDisp(t.Time));
         if (t.Repeat && REPEAT[t.Repeat]) bits.push('🔁 ' + REPEAT[t.Repeat].name);
-        html += '<button type="button" class="sr-row" data-id="' + esc(String(t.Id)) + '" style="--cc:' + c.color + '"><span class="sr-t">' + c.emoji + ' ' + esc(t.Title) + '</span>' +
+        html += '<button type="button" class="sr-row" data-id="' + esc(String(t.Id)) + '" style="--cc:' + c.color + '"><span class="sr-t">' + picMini(t) + ' ' + esc(t.Title) + '</span>' +
           (bits.length ? '<span class="sr-s">' + esc(bits.join(' · ')) + '</span>' : '') + '</button>';
       });
       if (list.length > shown.length) html += '<p class="muted">…and ' + (list.length - shown.length) + ' more further ahead.</p>';
@@ -2588,9 +2613,9 @@
   function menuSheet() {
     var html = '<h2>⚙️ Settings</h2><div class="opts">' +
       optSection('Appearance', ['palette']) +
-      optSection('Tasks', ['search', 'move', 'trash']) +
+      optSection('Tasks', ['search', 'plan', 'move', 'trash']) +
       optSection('Your progress', ['recap', 'monthly']) +
-      optSection('Preferences', ['smart', 'reminders', 'update', 'more']) +
+      optSection('Preferences', ['smart', 'reminders', 'basket', 'update', 'more']) +
       optSection('Backup &amp; move to another phone', ['export', 'import']) +
       '</div><p class="muted">Smart add sends only the sentence you typed or said to the Daily Joy server, which turns it into tasks. Turn it off to use the built-in parser only.</p>';
     openSheet(html, bindOpts);
@@ -2601,6 +2626,8 @@
     if (a === 'palette') { paletteSheet(); return; }
     if (a === 'trash') { trashSheet(); return; }
     if (a === 'search') { searchSheet(); return; }
+    if (a === 'plan') { planSheet(); return; }
+    if (a === 'basket') { basketConnect(); return; }
     if (a === 'reminders') { groupSheet('🔔 Reminders', '', ['alarm', 'push', 'brief', 'wrap', 'testsound']); return; }
     if (a === 'backup') { groupSheet('📦 Backup', 'Your tasks are saved on this device only. Use Export and Import to move them to another phone or to the Daily Joy PC app (its file is <b>%APPDATA%\\DailyTasks\\tasks.json</b>).', ['export', 'import']); return; }
     if (a === 'more') { groupSheet('⚙️ More settings', '', ['name', 'lang', 'weekend', 'tour']); return; }
@@ -2664,7 +2691,7 @@
       return;
     }
     var ruleChanged = rule !== s.Rule;
-    s.Title = t.Title; s.Notes = t.Notes; s.Time = t.Time; s.Priority = t.Priority; s.Category = t.Category; s.Nag = t.Nag;
+    s.Title = t.Title; s.Notes = t.Notes; s.Time = t.Time; s.Priority = t.Priority; s.Category = t.Category; s.Nag = t.Nag; s.Emoji = t.Emoji; s.Photo = t.Photo;
     if (ruleChanged) {                        // new pattern: rebuild everything after this one
       dropFuture(); s.Rule = rule; s.Anchor = t.Date; s.Through = t.Date; t.Repeat = rule;
       // The earlier ones of this repeat show the new pattern too, so editing one of them later doesn't switch the repeat back.
@@ -2672,7 +2699,7 @@
     } else {                                  // same pattern: refresh the future ones
       tasks.forEach(function (x) {
         if (x !== t && x.Series === sid && !x.Done && x.Date > from) {
-          x.Title = t.Title; x.Notes = t.Notes; x.Time = t.Time; x.Priority = t.Priority; x.Category = t.Category; x.Nag = t.Nag;
+          x.Title = t.Title; x.Notes = t.Notes; x.Time = t.Time; x.Priority = t.Priority; x.Category = t.Category; x.Nag = t.Nag; x.Emoji = t.Emoji; x.Photo = t.Photo;
         }
       });
     }
@@ -2681,11 +2708,11 @@
 
   function editSheet(id) {
     var t = find(id); if (!t) return;
-    var d = { Date: t.Date, Time: t.Time, Priority: t.Priority, Category: t.Category, Repeat: t.Repeat, Top: t.Top, Nag: t.Nag,
+    var d = { Date: t.Date, Time: t.Time, Priority: t.Priority, Category: t.Category, Repeat: t.Repeat, Top: t.Top, Nag: t.Nag, Emoji: t.Emoji, Photo: t.Photo,
       Items: (t.Items || []).map(function (x) { return { T: x.T, D: x.D }; }) };
     var tk = key(today()), tmk = key(addDays(today(), 1));
     var html = '<h2>Edit task</h2>' +
-      '<input class="field" id="eTitle" maxlength="200" value="' + esc(t.Title) + '" aria-label="Title">' +
+      '<div class="e-top">' + picButton() + '<input class="field" id="eTitle" maxlength="200" value="' + esc(t.Title) + '" aria-label="Title"></div>' + picPanel() +
       '<h3>When</h3><div class="day-step"><button type="button" id="ePrev" aria-label="Previous day">‹</button>' +
         '<div class="seg" id="eWhen"><button type="button" data-v="' + tk + '">☀️ Today</button>' +
         '<button type="button" data-v="' + tmk + '">🌅 Tomorrow</button></div>' +
@@ -2715,6 +2742,7 @@
       '<div class="seg wrap" style="margin-top:12px">' +
         (t.Done ? '' : '<button type="button" id="eFocus">🍅 Focus timer</button>') +
         (t.Series ? '<button type="button" id="eHabit">📅 Habit view</button>' : '') + '</div>' +
+      (t.Done ? '' : '<button type="button" class="btn soft cal-btn" id="eBasket">🧺 Send to Basket Joy</button>') +
       (t.Done ? '' : '<button type="button" class="btn soft cal-btn" id="eSomeday">💭 Move to Someday</button>') +
       '</details>' +
       '<div class="sheet-actions"><button type="button" class="btn danger" id="eDel" aria-label="Delete">🗑️</button>' +
@@ -2733,6 +2761,7 @@
         $('eMoreTxt').textContent = a.length ? a.join(' · ') : 'Priority, repeat, checklist, notes';
       }
       $('eNotes').oninput = moreText;
+      var showPic = bindPic(d, $('eTitle'), function () { return d.Category; });
       function sync() {
         s.querySelectorAll('#eWhen button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === d.Date); });
         s.querySelectorAll('#ePrio button').forEach(function (b) { b.classList.toggle('on', +b.dataset.v === d.Priority); });
@@ -2750,7 +2779,7 @@
       }
       s.querySelectorAll('#eWhen button').forEach(function (b) { b.onclick = function () { d.Date = b.dataset.v; sync(); }; });
       s.querySelectorAll('#ePrio button').forEach(function (b) { b.onclick = function () { d.Priority = +b.dataset.v; sync(); }; });
-      s.querySelectorAll('#eCat button').forEach(function (b) { b.onclick = function () { d.Category = b.dataset.v; sync(); }; });
+      s.querySelectorAll('#eCat button').forEach(function (b) { b.onclick = function () { d.Category = b.dataset.v; sync(); showPic(); }; });
       s.querySelectorAll('#eRep button').forEach(function (b) { b.onclick = function () { d.Repeat = b.dataset.v; sync(); }; });
       s.querySelectorAll('#eFlags button').forEach(function (b) { b.onclick = function () { d[b.dataset.v] = !d[b.dataset.v]; sync(); }; });
       $('ePrev').onclick = function () { d.Date = key(addDays(parseKey(d.Date), -1)); sync(); };
@@ -2786,10 +2815,11 @@
       drawItems();
       if ($('eFocus')) $('eFocus').onclick = function () { closeSheet(); setTimeout(function () { focusSheet(id); }, 350); };
       if ($('eHabit')) $('eHabit').onclick = function () { closeSheet(); setTimeout(function () { habitSheet(id); }, 350); };
+      if ($('eBasket')) $('eBasket').onclick = function () { basketSheet(id); };
       if ($('eSomeday')) $('eSomeday').onclick = function () {
         // Only this one (a repeating task keeps repeating). Title, category, priority and notes come along.
         var title = $('eTitle').value.trim() || t.Title;
-        var it = normSomeday({ Title: title, Category: d.Category, Priority: d.Priority, Notes: $('eNotes').value.replace(/\s+$/, ''), Order: nextOrder() });
+        var it = normSomeday({ Title: title, Category: d.Category, Priority: d.Priority, Notes: $('eNotes').value.replace(/\s+$/, ''), Emoji: d.Emoji, Photo: d.Photo, Order: nextOrder() });
         commit(true); sheetFlush = null; closeSheet();
         var undo = withUndo('', function () { tasks = tasks.filter(function (x) { return x.Id !== id; }); });
         someday.push(it); saveSomeday();
@@ -2809,7 +2839,7 @@
         if (pend && items.length < 30) items.push({ T: pend.slice(0, 100), D: false });
         return { Title: $('eTitle').value.trim() || (saved ? saved.Title : t.Title), Notes: $('eNotes').value.replace(/\s+$/, ''),
           Date: d.Date, Time: d.Time, Priority: d.Priority, Category: d.Category, Repeat: d.Repeat,
-          Top: !!d.Top, Nag: !!d.Nag && !!d.Time, Items: JSON.stringify(normItems(items)) };
+          Top: !!d.Top, Nag: !!d.Nag && !!d.Time, Items: JSON.stringify(normItems(items)), Emoji: d.Emoji, Photo: d.Photo };
       }
       var saved = draft(), firstDate = t.Date, undoAll = null, topMsg = '';
       function commit(quiet) {
@@ -2839,6 +2869,407 @@
       $('eSave').onclick = closeSheet;
       sync();
     });
+  }
+
+  // ---------- A picture on every task: an emoji found from its words, one you pick, or a photo ----------
+  // Photos are kept in the phone's database (IndexedDB), not with the tasks, so the task list stays small and quick.
+  var picUrl = {}, picData = {}, picDb = null;
+  function isEmoji(s) { return /^(?:\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}]{2}|[0-9#*]\uFE0F?\u20E3)/u.test(s) && !/[<>&"'\w\s]/.test(s.replace(/^[0-9#*]/, '')); }
+  function oneEmoji(s) {   // the first whole emoji of what was typed (flags and families are several characters long)
+    s = typeof s === 'string' ? s.trim() : '';
+    if (!s) return '';
+    var g = '';
+    try { g = new Intl.Segmenter().segment(s)[Symbol.iterator]().next().value.segment; } catch (e) { g = s.slice(0, 16); }
+    return g && g.length <= 24 && isEmoji(g) ? g : '';
+  }
+  function emojiOf(t) { return t.Emoji || (window.DJEmoji ? DJEmoji.find(t.Title) : '') || cat(t.Category).emoji; }
+  function picOf(t) { var u = t.Photo && picUrl[t.Photo]; return u ? '<img src="' + u + '" alt="">' : emojiOf(t); }
+  function picMini(t) { var u = t.Photo && picUrl[t.Photo]; return u ? '<img class="mini-pic" src="' + u + '" alt="">' : emojiOf(t); }
+  function pics(mode, run) {   // one step on the photo store; run gets the store and may return a request
+    if (!picDb) picDb = new Promise(function (ok, no) {
+      var q = indexedDB.open('dailyjoy', 1);
+      q.onupgradeneeded = function () { q.result.createObjectStore('photos'); };
+      q.onsuccess = function () { ok(q.result); }; q.onerror = q.onblocked = function () { no(q.error); };
+    });
+    return picDb.then(function (db) {
+      return new Promise(function (ok, no) {
+        var tx = db.transaction('photos', mode), r = run(tx.objectStore('photos'));
+        tx.oncomplete = function () { ok(r && r.result); }; tx.onerror = tx.onabort = function () { no(tx.error); };
+      });
+    });
+  }
+  function picShow(id, data) {
+    if (picUrl[id]) return;
+    var bin = atob(data.split(',')[1]), u8 = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    picData[id] = data; picUrl[id] = URL.createObjectURL(new Blob([u8], { type: 'image/jpeg' }));
+  }
+  function picSave(id, data) { return pics('readwrite', function (s) { s.put(data, id); }).then(function () { picShow(id, data); }); }
+  function picUsed() {
+    var used = {};
+    tasks.concat(someday, loadTrash().map(function (r) { return r.t; }), Object.keys(series).map(function (k) { return series[k]; }))
+      .forEach(function (x) { if (x && x.Photo) used[x.Photo] = 1; });
+    return used;
+  }
+  function loadPics() {
+    try { if (!window.indexedDB) return; } catch (e) { return; }
+    var ids = [], tidy = !lsGet(STORE + '.damaged') && tasks.length;   // after damaged data nothing is thrown away
+    pics('readonly', function (s) {
+      s.openCursor().onsuccess = function () {
+        var c = this.result; if (!c) return;
+        ids.push(c.key);
+        if (typeof c.value === 'string' && c.value.indexOf('data:image/jpeg;base64,') === 0) { try { picShow(c.key, c.value); } catch (e) {} }
+        c.continue();
+      };
+    }).then(function () {
+      var used = picUsed(), old = tidy ? ids.filter(function (id) { return !used[id]; }) : [];
+      if (ids.length) render();
+      if (old.length) return pics('readwrite', function (s) { old.forEach(function (id) { s.delete(id); }); });
+    }).catch(function () {});
+  }
+  // Makes a picture small enough to keep: at most 480 points on its long side.
+  function shrink(src) {
+    return new Promise(function (ok, no) {
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var k = Math.min(1, 480 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+          var g = c.getContext('2d');
+          g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+          var out = c.toDataURL('image/jpeg', .8);
+          if (out.indexOf('data:image/jpeg;base64,') === 0) ok(out); else no(new Error('no jpeg'));
+        } catch (e) { no(e); }
+      };
+      img.onerror = function () { no(new Error('not a picture')); };
+      img.src = src;
+    });
+  }
+  // Web photo search through the shared server. Only the words in the search box are sent, and only when Search is tapped.
+  function askPhotos(words) {
+    if (navigator.onLine === false) return Promise.resolve({ error: 'You’re offline. Photo search needs the internet.' });
+    var stop = window.AbortController ? new AbortController() : null, timer = setTimeout(function () { if (stop) stop.abort(); }, 25000);
+    return fetch(PUSH_SERVER + '/photo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: stop ? stop.signal : undefined,
+      body: JSON.stringify({ q: words, code: phoneCode() }) }).then(function (r) {
+      if (!r.ok) return { error: { 429: 'That’s enough photo searches for today.', 402: 'This month’s photo searches are used up. You can still use your own photo.' }[r.status] || 'The search didn’t work. Try again in a moment.' };
+      return r.json().then(function (d) {
+        return { list: (d && Array.isArray(d.photos) ? d.photos : []).filter(function (p) {
+          return p && typeof p.src === 'string' && /^data:image\/(?:jpeg|png|webp);base64,[a-z\d+\/=]+$/i.test(p.src);
+        }).slice(0, 6) };
+      });
+    }).catch(function () { return { error: 'The search didn’t work. Try again in a moment.' }; })
+      .then(function (x) { clearTimeout(timer); return x; });
+  }
+  var PICKS = ['⭐', '❤️', '🔥', '🎯', '📞', '💬', '📧', '👥', '💼', '💻', '📝', '📚', '🏋️', '🏃', '🧘', '🩺', '🦷', '💊', '🛒', '🥛', '🍳', '🍽️', '☕', '🎂', '🎁', '🎬', '✈️', '🏖️', '🚗', '🏠', '🧽', '🧺', '🪴', '🐾', '👶', '💇', '💅', '🛁', '💵', '🕌'];
+  // The picture button of an edit window, and the choices that open under it. d is the window's draft (Emoji, Photo).
+  function picButton() { return '<button type="button" class="pic-btn" id="picBtn" aria-label="Change the picture" aria-expanded="false"></button>'; }
+  function picPanel() {
+    return '<div class="pic-panel" id="picPanel" hidden><div class="pic-ways">' +
+      '<label class="btn soft small">📷 My photo<input type="file" id="picFile" accept="image/*" class="native-overlay" aria-label="Choose your own photo"></label>' +
+      '<button type="button" class="btn soft small" id="picFind">🔍 Find photo</button>' +
+      '<button type="button" class="btn soft small" id="picAuto">✨ Auto</button></div>' +
+      '<div id="picFinder" hidden><div class="row"><input class="field" id="picQ" maxlength="80" enterkeyhint="search" autocomplete="off" aria-label="Search for a photo of">' +
+        '<button type="button" class="btn primary small" id="picGo" style="flex:0 0 auto">Search</button></div><div class="pic-found" id="picFound"></div></div>' +
+      '<p class="muted" id="picNote" role="status"></p>' +
+      '<div class="pic-grid">' + PICKS.map(function (e) { return '<button type="button" data-e="' + e + '" aria-label="Picture ' + e + '">' + e + '</button>'; }).join('') + '</div>' +
+      '<input class="field" id="picType" maxlength="24" placeholder="Or type any emoji here" autocomplete="off" aria-label="Type any emoji"></div>';
+  }
+  function bindPic(d, titleEl, catOf) {
+    var btn = $('picBtn'), box = $('picPanel'), note = $('picNote'), turn = 0;
+    function show() {
+      btn.innerHTML = picOf({ Title: titleEl.value, Emoji: d.Emoji, Photo: d.Photo, Category: catOf() });
+      box.querySelectorAll('.pic-grid button').forEach(function (b) { b.classList.toggle('on', !d.Photo && b.dataset.e === d.Emoji); });
+      $('picAuto').classList.toggle('on', !d.Photo && !d.Emoji);
+    }
+    function set(emoji, photo) { turn++; d.Emoji = emoji; d.Photo = photo; note.textContent = ''; show(); }
+    function keep(src) {
+      var mine = ++turn; note.textContent = 'Adding the photo…';
+      return shrink(src).then(function (data) {
+        var id = newId();
+        return picSave(id, data).then(function () { if (mine === turn && btn.isConnected) { set('', id); $('picFinder').hidden = true; } });
+      }).catch(function () { if (mine === turn) note.textContent = 'That photo could not be added. Try another one.'; });
+    }
+    btn.onclick = function () { box.hidden = !box.hidden; btn.setAttribute('aria-expanded', String(!box.hidden)); };
+    titleEl.addEventListener('input', show);
+    $('picAuto').onclick = function () { set('', ''); };
+    box.querySelectorAll('.pic-grid button').forEach(function (b) { b.onclick = function () { set(b.dataset.e, ''); }; });
+    $('picType').oninput = function () { var e = oneEmoji(this.value); if (e) { set(e, ''); this.value = ''; this.blur(); } };
+    $('picFile').onchange = function () {
+      var f = this.files && this.files[0]; this.value = ''; if (!f) return;
+      var u = URL.createObjectURL(f); keep(u).then(function () { URL.revokeObjectURL(u); });
+    };
+    $('picFind').onclick = function () {
+      $('picFinder').hidden = !$('picFinder').hidden;
+      if (!$('picFinder').hidden && !$('picQ').value) $('picQ').value = titleEl.value.trim().slice(0, 80);
+    };
+    function search() {
+      var q = $('picQ').value.trim(), mine = ++turn, out = $('picFound');
+      if (!q) { $('picQ').focus(); return; }
+      $('picQ').blur(); out.innerHTML = ''; note.textContent = 'Looking for photos…';
+      askPhotos(q).then(function (r) {
+        if (mine !== turn || !btn.isConnected) return;
+        note.textContent = r.error || (r.list.length ? 'Tap the one you like.' : 'Nothing found. Try other words.');
+        (r.list || []).forEach(function (p, i) {
+          var b = document.createElement('button'), im = document.createElement('img');
+          b.type = 'button'; b.setAttribute('aria-label', String(p.title || '').slice(0, 80) || 'Photo ' + (i + 1)); im.alt = ''; im.src = p.src;
+          b.appendChild(im); b.onclick = function () { keep(p.src).then(function () { out.innerHTML = ''; }); }; out.appendChild(b);
+        });
+      });
+    }
+    $('picGo').onclick = search;
+    $('picQ').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); search(); } };
+    show();
+    return show;
+  }
+
+  // ---------- "What now?": one task at a time, the one that makes most sense right now ----------
+  function nowScore(t) {
+    var tk = key(today()), n = new Date(), s = 20, why = '';
+    if (t.Date < tk) { s += 12 + Math.min(6, diffDays(today(), parseKey(t.Date))); why = 'Waiting since ' + friendly(parseKey(t.Date)); }
+    if (t.Priority === 2) { s += 35; why = '🔥 High priority'; }
+    if (t.Priority === 0) { s -= 12; if (!why) why = 'A small one'; }
+    if (topIds[t.Id] || (t.Top && t.Date === tk)) { s += 45; why = '📌 One of your top 3'; }
+    if (t.Items.length && t.Items.some(function (x) { return x.D; })) { s += 8; if (!why) why = 'You already started it'; }
+    if (t.Time && t.Date === tk) {
+      var p = t.Time.split(':'), left = +p[0] * 60 + +p[1] - n.getHours() * 60 - n.getMinutes();
+      if (left < -5) { s += 90; why = '⏰ It was planned for ' + timeDisp(t.Time); }
+      else if (left <= 30) { s += 100; why = left > 5 ? '⏰ Coming up at ' + timeDisp(t.Time) : '⏰ It’s time for this one'; }
+      else if (left <= 120) { s -= 5; why = 'At ' + timeDisp(t.Time); }
+      else { s -= 70; why = 'Planned for ' + timeDisp(t.Time); }   // later today: only when nothing else is left
+    }
+    // Small nudges for the time of day
+    var h = n.getHours(), c = t.Category;
+    if (c === 'work' || c === 'learning') s += h >= 8 && h < 18 ? 5 : -4;
+    if (c === 'fun') s += h >= 18 ? 5 : -3;
+    if (c === 'shopping' && (h >= 22 || h < 8)) s -= 8;
+    return { t: t, s: s, why: why || 'A good one to do next' };
+  }
+  function nowList() {
+    var tk = key(today());
+    return tasks.filter(function (t) { return !t.Done && t.Date <= tk; }).map(nowScore).sort(function (a, b) { return b.s - a.s || a.t.Created - b.t.Created; });
+  }
+  function nowSheet(skipped) {
+    skipped = skipped || {};
+    var all = nowList(), left = all.filter(function (x) { return !skipped[x.t.Id]; }), round = '';
+    if (!all.length) {
+      openSheet('<h2>🎯 What now?</h2><div class="now-free"><div class="pal-big">' + palDraw('happy') + '</div><h3>Nothing left to do!</h3><p class="muted">Enjoy it. You earned a rest.</p></div>' +
+        '<div class="sheet-actions"><button type="button" class="btn primary" id="nowEnd">Lovely</button></div>', function () { $('nowEnd').onclick = closeSheet; });
+      return;
+    }
+    if (!left.length) { skipped = {}; left = all; round = 'That was all of them, so here is the first one again.'; }
+    var x = left[0], t = x.t, step = t.Items.filter(function (i) { return !i.D; })[0];
+    var html = '<h2>🎯 What now?</h2><div class="big-card" style="--cc:' + cat(t.Category).color + '"><div class="big-pic">' + picOf(t) + '</div>' +
+      '<div class="big-title">' + esc(t.Title) + '</div><div class="big-why">' + esc(x.why) + '</div>' +
+      (step ? '<div class="big-step">Start with: <b>' + esc(step.T) + '</b></div>' : t.Notes ? '<div class="big-step">' + esc(truncate(t.Notes.split('\n')[0], 90)) + '</div>' : '') + '</div>' +
+      '<p class="muted now-note">' + (round || (all.length > 1 ? plural(all.length, 'task') + ' open' : 'This is the last one!')) + '</p>' +
+      '<div class="big-acts"><button type="button" class="btn primary" id="nowDone">✓ Done</button>' +
+      '<div class="row"><button type="button" class="btn soft" id="nowFocus">🍅 Focus on it</button>' + (all.length > 1 ? '<button type="button" class="btn soft" id="nowSkip">↻ Another one</button>' : '') + '</div></div>';
+    openSheet(html, function () {
+      $('nowDone').onclick = function () { this.disabled = true; sparkle(this, 16); toggle(t.Id); setTimeout(function () { if ($('nowDone')) nowSheet(skipped); }, 420); };
+      $('nowFocus').onclick = function () { focusSheet(t.Id); };
+      if ($('nowSkip')) $('nowSkip').onclick = function () { skipped[t.Id] = 1; nowSheet(skipped); };
+      $('sheet').querySelector('.big-card').onclick = function () { editSheet(t.Id); };
+    });
+  }
+
+  // ---------- Plan tomorrow in 30 seconds: what is left goes to tomorrow, to Someday or away, one swipe each ----------
+  function leftovers() {
+    var tk = key(today());
+    return tasks.filter(function (t) { return !t.Done && t.Date <= tk; }).sort(function (a, b) { return a.Date !== b.Date ? (a.Date < b.Date ? 1 : -1) : sortTodo(a, b); });
+  }
+  var PLANWAYS = { del: ['left', '🗑️', 'Gone'], someday: ['up', '💭', 'Someday'], tomorrow: ['right', '🌅', 'Tomorrow'] };
+  function planSheet() {
+    var queue = leftovers().map(function (t) { return t.Id; }), total = queue.length, back = [], n = { tomorrow: 0, someday: 0, del: 0, done: 0, skip: 0 };
+    if (!total) { planEnd(n); return; }
+    function act(way) {
+      var t = find(queue[0]), nk = key(addDays(today(), 1)); if (!t) { queue.shift(); next(); return; }
+      var was = { tasks: snapshot(), series: JSON.parse(JSON.stringify(series)), someday: JSON.stringify(someday), id: t.Id, way: way, gone: [] };
+      if (way === 'tomorrow') { t.Top = false; moveTasks([t], nk); }
+      else if (way === 'someday') {
+        someday.push(normSomeday({ Title: t.Title, Category: t.Category, Priority: t.Priority, Notes: t.Notes, Emoji: t.Emoji, Photo: t.Photo, Order: nextOrder() }));
+        tasks = tasks.filter(function (x) { return x !== t; }); saveSomeday();
+      } else if (way === 'del') { tasks = tasks.filter(function (x) { return x !== t; }); was.gone = trashAdd(was.tasks, was.series); }
+      else if (way === 'done') toggle(t.Id);
+      save(); if (way !== 'done') render();
+      n[way]++; back.push(was); queue.shift(); next();
+    }
+    function undo() {
+      var w = back.pop(); if (!w) return;
+      tasks = w.tasks.map(normalize); series = w.series; save();
+      if (w.way === 'someday') { someday = JSON.parse(w.someday).map(normSomeday); saveSomeday(); }
+      trashDrop(w.gone); n[w.way]--; queue.unshift(w.id); render(); next();
+    }
+    function next() {
+      while (queue.length && !find(queue[0])) queue.shift();
+      if (!queue.length) { planEnd(n, undo); return; }
+      var t = find(queue[0]), at = total - queue.length;
+      var html = '<h2>🌙 Plan tomorrow</h2><div class="plan-bar" role="progressbar" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + at + '"><i style="width:' + Math.round(at / total * 100) + '%"></i></div>' +
+        '<div class="plan-stage">' + (queue.length > 1 ? '<div class="big-card under" aria-hidden="true"></div>' : '') +
+        '<div class="big-card" id="planCard" style="--cc:' + cat(t.Category).color + '"><div class="big-pic">' + picOf(t) + '</div><div class="big-title">' + esc(t.Title) + '</div>' +
+        '<div class="big-why">' + esc(t.Date < key(today()) ? 'From ' + friendly(parseKey(t.Date)) : t.Time ? timeDisp(t.Time) + ' today' : cat(t.Category).name) + '</div><span class="plan-stamp" id="planStamp" aria-hidden="true"></span></div></div>' +
+        '<div class="plan-acts">' + Object.keys(PLANWAYS).map(function (w) { var a = PLANWAYS[w]; return '<button type="button" class="plan-' + w + '" data-w="' + w + '"><i aria-hidden="true">' + a[1] + '</i>' + a[2] + '<small>swipe ' + a[0] + '</small></button>'; }).join('') + '</div>' +
+        '<div class="row plan-more"><button type="button" class="btn ghost small" id="planBack"' + (back.length ? '' : ' disabled') + '>↩️ Undo</button>' +
+        '<button type="button" class="btn ghost small" data-w="done">✓ I did it</button><button type="button" class="btn ghost small" data-w="skip">Keep as is</button></div>';
+      openSheet(html, function (s) {
+        var card = $('planCard'), busy = false;
+        function go(way) {
+          if (busy) return; busy = true;
+          var a = PLANWAYS[way];
+          if (!a || reduced()) { act(way); return; }
+          stamp(way);
+          card.style.transition = 'transform .22s ease-in, opacity .22s'; card.style.opacity = '0';
+          card.style.transform = a[0] === 'up' ? 'translateY(-260px)' : 'translateX(' + (a[0] === 'right' ? 320 : -320) + 'px) rotate(' + (a[0] === 'right' ? 14 : -14) + 'deg)';
+          setTimeout(function () { if (card.isConnected) act(way); }, 200);
+        }
+        function stamp(way) { var e = $('planStamp'), a = PLANWAYS[way]; e.className = 'plan-stamp' + (a ? ' on ' + way : ''); if (a) e.textContent = a[1] + ' ' + a[2]; }
+        s.querySelectorAll('[data-w]').forEach(function (b) { b.onclick = function () { go(b.dataset.w); }; });
+        $('planBack').onclick = function () { if (!busy) undo(); };
+        var pid = null, x0 = 0, y0 = 0, t0 = 0;
+        function wayOf(dx, dy, far) { return -dy > far && -dy > Math.abs(dx) ? 'someday' : dx > far ? 'tomorrow' : dx < -far ? 'del' : ''; }
+        ['touchstart', 'touchmove'].forEach(function (ev) { card.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true }); });   // moving the card must not drag the window
+        card.addEventListener('pointerdown', function (e) { if (busy || pid !== null) return; pid = e.pointerId; x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); card.style.transition = 'none'; try { card.setPointerCapture(pid); } catch (x) {} });
+        card.addEventListener('pointermove', function (e) {
+          if (e.pointerId !== pid || busy) return;
+          var dx = e.clientX - x0, dy = Math.min(e.clientY - y0, 24);
+          card.style.transform = 'translate(' + dx + 'px,' + dy + 'px) rotate(' + dx / 18 + 'deg)'; stamp(wayOf(dx, dy, 34));
+        });
+        function up(e) {
+          if (e.pointerId !== pid) return; pid = null; if (busy) return;
+          var dx = e.clientX - x0, dy = e.clientY - y0, quick = Date.now() - t0 < 260;
+          var way = e.type === 'pointerup' ? wayOf(dx, dy, quick ? 34 : 84) : '';
+          if (way) { go(way); return; }
+          card.style.transition = 'transform .2s ease'; card.style.transform = ''; stamp('');
+        }
+        card.addEventListener('pointerup', up); card.addEventListener('pointercancel', up);
+      });
+    }
+    next();
+  }
+  // The last step: what tomorrow looks like, and which ones matter most.
+  function planEnd(n, undo) {
+    var nk = key(addDays(today(), 1)), list = tasksOn(nk).filter(function (t) { return !t.Done; });
+    list.sort(function (a, b) { return (a.Time || '99') < (b.Time || '99') ? -1 : (a.Time || '99') > (b.Time || '99') ? 1 : b.Priority - a.Priority || a.Created - b.Created; });
+    var said = [n.tomorrow ? n.tomorrow + ' to tomorrow' : '', n.someday ? n.someday + ' to Someday' : '', n.del ? n.del + ' gone' : '', n.done ? n.done + ' done' : ''].filter(Boolean).join(' · ');
+    var html = '<h2>🌅 Tomorrow</h2><p class="muted">' + (said ? esc(said) + '. ' : '') + (list.length ? 'Tap up to 3 that matter most.' : 'Nothing planned yet. Sleep well!') + '</p>' +
+      (list.length ? '<div class="plan-list">' + list.map(function (t) {
+        return '<button type="button" class="plan-row" data-id="' + t.Id + '" aria-pressed="' + t.Top + '" style="--cc:' + cat(t.Category).color + '"><span class="badge">' + picOf(t) + '</span><span class="plan-t">' + esc(t.Title) + (t.Time ? '<small>' + timeDisp(t.Time) + '</small>' : '') + '</span><span class="plan-pin" aria-hidden="true">📌</span></button>';
+      }).join('') + '</div>' : '<div class="now-free"><div class="pal-big">' + palDraw('sleepy') + '</div></div>') +
+      '<div class="sheet-actions">' + (undo && said ? '<button type="button" class="btn soft" id="planUndo" style="flex:0 0 auto">↩️ Undo</button>' : '') + '<button type="button" class="btn primary" id="planOk">Good night 🌙</button></div>';
+    openSheet(html, function (s) {
+      $('planOk').onclick = closeSheet;
+      if ($('planUndo')) $('planUndo').onclick = undo;
+      s.querySelectorAll('.plan-row').forEach(function (b) {
+        b.onclick = function () {
+          var t = find(b.dataset.id); if (!t) return;
+          if (!t.Top && tasksOn(nk).filter(function (x) { return x.Top && !x.Done; }).length >= 3) { say('Three is enough for one day 📌'); return; }
+          t.Top = !t.Top; b.setAttribute('aria-pressed', String(t.Top)); save(); render();
+        };
+      });
+    });
+  }
+
+  // ---------- Send shopping tasks to Basket Joy ----------
+  // The two apps can't see each other on an iPhone, so the list goes through the shared server to the code Basket Joy shows.
+  // Without a code the list is copied, and Basket Joy's add box takes it as separate items.
+  var BASKET = 'dailyjoy.basket';
+  function basketCode() { var c = lsGet(BASKET) || ''; return /^[a-z0-9]{20}$/.test(c) ? c : ''; }
+  function readBasketCode(s) { var m = /BJ1\.([a-z0-9]{20})(?![a-z0-9])/i.exec(String(s || '')); return m ? m[1].toLowerCase() : ''; }
+  var BUY = /^(?:please |don[’']?t forget (?:to )?|remember (?:to )?|(?:i )?(?:need|have) to |go (?:and )?)?(buy|get|grab|pick up|order|purchase|shop for)\s+(.+)$/i;
+  var BUYAR = /^(?:لازم |عايزه? |عايزة )?(?:اشتري|أشتري|اشترى|نشتري|شراء|هات|هاتي|جيب|جيبي|اجيب|أجيب|نجيب)\s+(.+)$/;
+  function basketItems(t) {
+    var steps = t.Items.filter(function (x) { return !x.D; }).map(function (x) { return x.T; });
+    var title = t.Title.trim(), m = BUY.exec(title), ar = BUYAR.exec(title), text = m ? m[2] : ar ? ar[1] : title;
+    var shop = t.Category === 'shopping', sold = function (s) { return !!(window.DJEmoji && DJEmoji.sold(s)); };
+    if (/^(?:return|exchange|refund|cancel|track|رجع|ارجع)\s/i.test(title)) return [];
+    if (!shop && !ar && !(m && (/buy|purchase|shop/i.test(m[1]) || sold(text)))) return [];
+    if (steps.length) return steps.slice(0, 50);
+    if (/^(?:go |do |the |some )*(?:grocery |groceries|food |weekly |shopping|supermarket|market|store|mall|تسوق|سوبر ?ماركت|السوبر ?ماركت)\s*(?:shopping|run|trip|list)?$/i.test(text)) return [];
+    text = text.replace(/\s+(?:from|at|in)\s+(?:the\s+)?[^,]*$/i, '').replace(/\s+من\s+[^،]*$/, '');
+    var out = [];
+    text.split(/\s*(?:[,،;+&\n]|\s(?:and|plus)(?=\s))\s*/i).forEach(function (part) {
+      // Arabic joins with a و stuck to the next word: "لبن وبيض"
+      var words = part.trim().split(/\s+/), cur = [];
+      words.forEach(function (w, i) {
+        if (i && /^و[\u0600-\u06ff]{2,}$/.test(w) && !sold(w) && sold(w.slice(1))) { out.push(cur.join(' ')); cur = [w.slice(1)]; } else cur.push(w);
+      });
+      out.push(cur.join(' '));
+    });
+    return out.map(function (x) { return x.replace(/^(?:some|a|an|the|more|and|also)\s+/i, '').trim().slice(0, 120); }).filter(Boolean).slice(0, 50);
+  }
+  function basketSend(items, id) {
+    var stop = window.AbortController ? new AbortController() : null, timer = setTimeout(function () { if (stop) stop.abort(); }, 12000);
+    return fetch(PUSH_SERVER + '/basket/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: stop ? stop.signal : undefined,
+      body: JSON.stringify({ to: basketCode(), id: id, items: items }) }).then(function (r) { return r.ok ? r.json().then(function (d) { return !!(d && d.ok); }) : false; })
+      .catch(function () { return false; }).then(function (ok) { clearTimeout(timer); return ok; });
+  }
+  function basketSheet(id) {
+    var t = find(id); if (!t) return;
+    var on = basketCode(), items = basketItems(t);
+    var html = '<h2>🧺 Send to Basket Joy</h2><p class="muted">One thing on each line. Change anything you like.</p>' +
+      '<textarea class="field" id="bkText" rows="' + Math.min(8, Math.max(3, items.length + 1)) + '" dir="auto" aria-label="Things to buy">' + esc(items.join('\n')) + '</textarea>' +
+      '<p class="muted" id="bkNote" role="status">' + (on ? '' : 'Copy the list, then paste it into the add box in Basket Joy.') + '</p>' +
+      '<div class="sheet-actions">' + (on ? '<button type="button" class="btn soft" id="bkCopy">Copy instead</button><button type="button" class="btn primary" id="bkGo">Send</button>' : '<button type="button" class="btn primary" id="bkCopy">Copy the list</button>') + '</div>' +
+      (on ? '' : '<button type="button" class="btn ghost small bk-link" id="bkLink">Connect Basket Joy once, then it’s one tap</button>');
+    openSheet(html, function () {
+      var msgId = newId().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30); while (msgId.length < 8) msgId += '0';
+      var sentText = '';
+      function lines() { return $('bkText').value.split('\n').map(function (x) { return x.trim().slice(0, 120); }).filter(Boolean).slice(0, 50); }
+      function finish(text) { var x = find(id); if (x) { x.Basket = true; save(); render(); } closeSheet(); say(text, null, 4000); }
+      $('bkCopy').onclick = function () {
+        var l = lines(); if (!l.length) { $('bkText').focus(); return; }
+        copyText(l.join('\n')).then(function (ok) { if (ok) finish('Copied. Now paste it in Basket Joy 🧺'); else $('bkNote').textContent = 'Could not copy. Press and hold the list above to copy it.'; });
+      };
+      if ($('bkLink')) $('bkLink').onclick = function () { basketConnect(id); };
+      if ($('bkGo')) $('bkGo').onclick = function () {
+        var l = lines(), b = this, text = l.join('\n'); if (!l.length) { $('bkText').focus(); return; }
+        if (sentText && sentText !== text) msgId = msgId.slice(0, 26) + Math.random().toString(36).slice(2, 6);   // a changed list is a new message
+        sentText = text; b.disabled = true; b.textContent = 'Sending…';
+        basketSend(l, msgId).then(function (ok) { return ok || basketSend(l, msgId); }).then(function (ok) {   // the same id twice counts once, so trying again is safe
+          if (ok) { if (b.isConnected) finish('On its way to Basket Joy 🧺'); else { var x = find(id); if (x) { x.Basket = true; save(); render(); } } return; }
+          if (!b.isConnected) { say('That didn’t reach Basket Joy. Open the task to try again'); return; }
+          b.disabled = false; b.textContent = 'Try again';
+          $('bkNote').textContent = 'That didn’t go through. Try again, or copy the list and paste it in Basket Joy.';
+        });
+      };
+    });
+  }
+  function basketConnect(backTo) {
+    var on = basketCode();
+    var html = '<h2>🧺 Connect Basket Joy</h2><p class="muted">' + (on ? 'Connected. Shopping tasks can be sent with one tap.' : 'In Basket Joy, open <b>Menu</b>, then <b>Daily Joy</b>, then <b>Connect</b>, and copy the code. Then paste it here. You only do this once.') + '</p>' +
+      '<input class="field" id="bkCode" placeholder="BJ1.…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Code from Basket Joy"' + (on ? ' value="BJ1.' + on + '"' : '') + '><p class="muted" id="bkCodeNote" role="status"></p>' +
+      '<div class="sheet-actions">' + (on ? '<button type="button" class="btn soft" id="bkOff">Disconnect</button>' : '<button type="button" class="btn soft" id="bkCancel">‹ Back</button>') + '<button type="button" class="btn primary" id="bkSave">' + (on ? 'Save' : 'Connect') + '</button></div>';
+    openSheet(html, function () {
+      function leave() { if (backTo && find(backTo)) basketSheet(backTo); else closeSheet(); }
+      if ($('bkOff')) $('bkOff').onclick = function () { lsSet(BASKET, ''); say('Basket Joy disconnected'); leave(); };
+      if ($('bkCancel')) $('bkCancel').onclick = function () { if (backTo) leave(); else menuSheet(); };
+      $('bkSave').onclick = function () {
+        var c = readBasketCode($('bkCode').value);
+        if (!c) { $('bkCodeNote').textContent = 'That doesn’t look like the code. It starts with BJ1.'; return; }
+        lsSet(BASKET, c); say('Basket Joy connected 🧺'); leave();
+      };
+    });
+  }
+
+  // ---------- The companion that grows (drawn in companion.js) ----------
+  var WEAR = 'dailyjoy.palWear';
+  function wear() { var w = {}; try { w = JSON.parse(lsGet(WEAR) || '{}'); } catch (e) {} w = w && typeof w === 'object' ? w : {}; return { hat: typeof w.hat === 'string' ? w.hat : 'auto', room: typeof w.room === 'string' ? w.room : 'auto' }; }
+  function earned(list, id, L) {   // the picked one if it is earned, else the newest one earned
+    var mine = list.filter(function (x) { return x.from <= L; }), hit = mine.filter(function (x) { return x.id === id; })[0];
+    return hit || mine[mine.length - 1] || null;
+  }
+  function palLook(mood) {
+    var L = levelOf(game ? game.xp : 0), w = wear(), h = w.hat ? earned(DJPal.hats, w.hat, L) : null, r = earned(DJPal.rooms, w.room, L);
+    return { kind: palChoice(), level: L, hat: h ? h.id : '', room: r.id, mood: mood || palMood.m };
+  }
+  function palHead() { return window.DJPal ? DJPal.head(palLook()) : palChoice(); }
+  function palDraw(mood) { return window.DJPal ? DJPal.draw(palLook(mood)) : palChoice(); }
+  function giftsAt(L) { return window.DJPal ? DJPal.hats.concat(DJPal.rooms).filter(function (x) { return x.from === L; }) : []; }
+  function growsAt(L) { return window.DJPal ? DJPal.stages.filter(function (x) { return x.from === L && L > 1; })[0] : null; }
+  function nextGift(L) {
+    if (!window.DJPal) return '';
+    var all = DJPal.hats.concat(DJPal.rooms).filter(function (x) { return x.from > L; }).sort(function (a, b) { return a.from - b.from; })[0], g = DJPal.stages.filter(function (x) { return x.from > L; })[0];
+    if (g && (!all || g.from <= all.from)) return 'At level ' + g.from + ' it grows up: ' + g.name + (all && all.from === g.from ? ', with a new ' + all.n.toLowerCase() : '') + '.';
+    return all ? 'Next at level ' + all.from + ': ' + all.n + '.' : 'You have every hat and every room!';
   }
 
   // ---------- Calendar reminder (.ics with alerts) ----------
@@ -3297,7 +3728,9 @@
     palHop();
     if (!g.levelUp) return;   // a badge is told in the small message at the bottom; the big card is for a new level
     confetti();
-    celQueue.push({ cls: 'lvl', e: '⬆️', kick: 'LEVEL UP', title: 'Level ' + g.levelUp, sub: levelTitle(g.levelUp) });
+    var got = giftsAt(g.levelUp).map(function (x) { return x.n; }), grew = growsAt(g.levelUp);
+    celQueue.push({ cls: 'lvl', e: '⬆️', pal: palDraw('happy'), kick: 'LEVEL UP', title: 'Level ' + g.levelUp,
+      sub: grew ? 'Your companion grew: ' + grew.name + '!' + (got.length ? ' New: ' + got.join(' and ') : '') : got.length ? 'New for your companion: ' + got.join(' and ') : levelTitle(g.levelUp) });
     if (!celBusy) setTimeout(celNext, 280);
     celBusy = true;
   }
@@ -3310,7 +3743,7 @@
     el.id = 'celebrate'; el.className = 'celebrate ' + c.cls; el.setAttribute('role', 'status');
     var rays = c.cls === 'lvl' ? '<i class="cel-rays"></i>' : '<i class="cel-rays"></i>';
     el.innerHTML = '<div class="cel-card">' + rays +
-      '<div class="cel-emoji">' + esc(c.e) + '</div>' +
+      '<div class="cel-emoji' + (c.pal ? ' pal' : '') + '">' + (c.pal || esc(c.e)) + '</div>' +
       '<div class="cel-kick">' + esc(c.kick) + '</div>' +
       '<div class="cel-title">' + esc(c.title) + '</div>' +
       '<div class="cel-sub">' + esc(c.sub || '') + '</div>' +
@@ -3323,42 +3756,59 @@
   function renderPal(total, done) {
     if (!game) return;
     var L = levelOf(game.xp), a = lvlStart(L), b = lvlStart(L + 1);
-    var mood, line;
-    if (!total) { mood = '💤'; line = 'Zzz… add a task to wake me up!'; }
-    else if (done === total) { mood = xe('🎉', '🎁'); line = 'We did it! What a day!'; }
+    var mood, line, m = '';
+    if (!total) { mood = '💤'; m = 'sleepy'; line = 'Zzz… add a task to wake me up!'; }
+    else if (done === total) { mood = xe('🎉', '🎁'); m = 'happy'; line = 'We did it! What a day!'; }
     else if (!done) { mood = '👀'; line = 'Ready when you are. Let’s go!'; }
     else { mood = xe('✨', '⭐'); line = done + ' down, ' + (total - done) + ' to go. Keep going!'; }
-    palMood = { e: mood, line: line, sleepy: !total };
+    palMood = { e: mood, line: line, sleepy: !total, m: m };
     var f = $('palFace');
-    f.innerHTML = palChoice() + '<sup>' + mood + '</sup>';
+    var src = palHead() + '<sup>' + mood + '</sup>';
+    if (f._src !== src) { f._src = src; f.innerHTML = src; }
     f.classList.toggle('sleepy', !total);
     $('palLvl').textContent = 'Lv ' + L + ' · ' + levelTitle(L);
     $('palFill').style.width = Math.round((game.xp - a) / (b - a) * 100) + '%';
   }
   function joySheet() {
     var L = levelOf(game.xp), a = lvlStart(L), b = lvlStart(L + 1);
-    var earned = BADGES.filter(function (x) { return game.badges[x.id]; }).length;
-    var html = '<h2>🌟 Your Joy</h2><div class="joy-top"><div class="joy-pal" id="joyPal">' + palChoice() + '<sup>' + palMood.e + '</sup></div>' +
+    var got = BADGES.filter(function (x) { return game.badges[x.id]; }).length, st = DJPal.stages[DJPal.stage(L)];
+    function shelf(list, kind, draw) {
+      return '<div class="pal-shelf ' + kind + '">' + (kind === 'hats' ? '<button type="button" data-k="hat" data-v="" aria-label="No hat"><span class="ps-pic">🚫</span><small>None</small></button>' : '') +
+        list.map(function (x) {
+          var open = x.from <= L;
+          return '<button type="button" data-k="' + (kind === 'hats' ? 'hat' : 'room') + '" data-v="' + x.id + '"' + (open ? '' : ' disabled') + ' aria-label="' + x.n + (open ? '' : ', at level ' + x.from) + '"><span class="ps-pic">' + draw(x) + '</span><small>' + (open ? x.n : '🔒 Level ' + x.from) + '</small></button>';
+        }).join('') + '</div>';
+    }
+    var html = '<h2>🌟 Your Joy</h2><button type="button" class="pal-scene" id="joyPal" aria-label="Your companion, ' + st.name + '"></button>' +
       '<div class="joy-lv"><b>Level ' + L + ' · ' + levelTitle(L) + '</b><div class="joy-bar"><i style="width:' + Math.round((game.xp - a) / (b - a) * 100) + '%"></i></div>' +
-      '<small class="muted">' + (b - game.xp) + ' XP to level ' + (L + 1) + ' · ' + game.xp + ' XP in total</small></div></div>' +
-      '<p class="muted">' + esc(palMood.line) + '</p>' +
-      '<h3>Pick your companion</h3><div class="seg joy-pick" id="joyPick">' +
-      PALS.map(function (p) { return '<button type="button" data-v="' + p + '" aria-label="Companion ' + p + '">' + p + '</button>'; }).join('') + '</div>' +
-      '<h3>Badges · ' + earned + ' of ' + BADGES.length + '</h3><div class="badges">' +
+      '<small class="muted">' + (b - game.xp) + ' XP to level ' + (L + 1) + ' · ' + game.xp + ' XP in total</small></div>' +
+      '<p class="muted"><b>' + st.name + '.</b> ' + esc(palMood.line) + ' ' + esc(nextGift(L)) + '</p>' +
+      '<h3>Companion</h3><div class="pal-shelf pals" id="joyPick">' +
+      PALS.map(function (p) { return '<button type="button" data-v="' + p + '" aria-label="Companion ' + p + '"><span class="ps-pic">' + DJPal.head({ kind: p }) + '</span></button>'; }).join('') + '</div>' +
+      '<h3>Hats</h3>' + shelf(DJPal.hats, 'hats', DJPal.hat) + '<h3>Rooms</h3>' + shelf(DJPal.rooms, 'rooms', DJPal.room) +
+      '<h3>Badges · ' + got + ' of ' + BADGES.length + '</h3><div class="badges">' +
       BADGES.map(function (x) {
         var on = !!game.badges[x.id];
         return '<div class="bdg' + (on ? '' : ' lock') + '"><span class="be">' + x.e + '</span><span><b>' + esc(x.n) + '</b><small>' + esc(x.d) + '</small></span></div>';
       }).join('') + '</div>' +
       '<h3>How it works</h3><p class="muted">Every finished task earns XP: 5 for low, 10 for normal and 15 for high priority. A perfect day (everything done) adds a 25 XP bonus. Your level, badges and theme travel with your Backup export.</p>';
     openSheet(html, function (s) {
-      function mark() { s.querySelectorAll('#joyPick button').forEach(function (x) { x.classList.toggle('on', x.dataset.v === palChoice()); }); }
-      s.querySelectorAll('#joyPick button').forEach(function (x) {
+      function mark() {
+        var look = palLook();
+        $('joyPal').innerHTML = DJPal.scene(look);
+        s.querySelectorAll('#joyPick button').forEach(function (x) { x.classList.toggle('on', x.dataset.v === look.kind); });
+        s.querySelectorAll('[data-k]').forEach(function (x) { x.classList.toggle('on', x.dataset.v === (x.dataset.k === 'hat' ? look.hat : look.room)); });
+        renderPal(+$('palBtn').dataset.total || 0, +$('palBtn').dataset.done || 0);
+      }
+      function hop() { var g = $('joyPal').querySelector('.pal-live'); if (g) { g.classList.remove('hop'); void $('joyPal').offsetWidth; g.classList.add('hop'); } }
+      s.querySelectorAll('#joyPick button').forEach(function (x) { x.onclick = function () { lsSet(PALKEY, x.dataset.v); mark(); hop(); }; });
+      s.querySelectorAll('[data-k]').forEach(function (x) {
         x.onclick = function () {
-          lsSet(PALKEY, x.dataset.v); mark();
-          $('joyPal').innerHTML = x.dataset.v + '<sup>' + palMood.e + '</sup>';
-          renderPal(+$('palBtn').dataset.total || 0, +$('palBtn').dataset.done || 0); palHop();
+          var w = wear(); w[x.dataset.k] = x.dataset.v; lsSet(WEAR, JSON.stringify(w)); mark();
+          if (x.dataset.k === 'hat') hop(); else $('joyPal').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         };
       });
+      $('joyPal').onclick = function () { hop(); sparkle(this, 14); };
       mark();
     }, 'joy');
   }
@@ -3503,7 +3953,7 @@
   }
   // One task line in the morning and evening cards
   function dayRow(t) {
-    return '<li style="--cc:' + cat(t.Category).color + '"><span>' + esc(t.Title) + (t.Priority === 2 ? ' 🔥' : '') + '</span>' + (t.Time ? '<b>' + esc(timeDisp(t.Time)) + '</b>' : '') + '</li>';
+    return '<li style="--cc:' + cat(t.Category).color + '"><span>' + picMini(t) + ' ' + esc(t.Title) + (t.Priority === 2 ? ' 🔥' : '') + '</span>' + (t.Time ? '<b>' + esc(timeDisp(t.Time)) + '</b>' : '') + '</li>';
   }
   function briefSheet() {
     lsSet(BRIEFSHOWN, key(today()));
@@ -3553,7 +4003,8 @@
     if (open.length) {
       html += '<p class="muted">' + plural(open.length, 'task') + ' still open:</p>' +
       '<ul class="day-list">' + open.slice(0, 6).map(dayRow).join('') + (open.length > 6 ? '<li>…and ' + (open.length - 6) + ' more</li>' : '') + '</ul>' +
-      '<div class="opts"><button type="button" class="opt" data-v="move"><span class="oe">➡️</span><span class="ol">Move them to tomorrow</span></button>' +
+      '<div class="opts"><button type="button" class="opt" data-v="plan"><span class="oe">🌅</span><span class="ol">Plan tomorrow, one by one</span></button>' +
+      '<button type="button" class="opt" data-v="move"><span class="oe">➡️</span><span class="ol">Move them all to tomorrow</span></button>' +
       '<button type="button" class="opt" data-v="keep"><span class="oe">👍</span><span class="ol">Leave them for now</span></button></div>';
     } else {
       html += '<div class="sheet-actions"><button type="button" class="btn primary" id="wrOk">Good night 🌙</button></div>';
@@ -3562,6 +4013,7 @@
       if ($('wrOk')) $('wrOk').onclick = closeSheet;
       s.querySelectorAll('.opt').forEach(function (b) {
         b.onclick = function () {
+          if (b.dataset.v === 'plan') { planSheet(); return; }
           closeSheet();
           if (b.dataset.v !== 'move') return;
           setTimeout(function () {
@@ -4006,6 +4458,8 @@
   $('nextWeek').onclick = function () { setView(addDays(view, 7)); };
   $('title').onclick = function () { setView(today()); };
   $('palBtn').onclick = joySheet;
+  $('nowBtn').onclick = function () { nowSheet(); };
+  $('planBtn').onclick = planSheet;
   $('ringBtn').onclick = joySheet;
   $('ringBtn').onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); joySheet(); } };
   // Tap the month label to jump to any date (the real date input sits invisibly on top so iOS shows its picker).
@@ -4088,6 +4542,7 @@
     if (Date.now() - lastSwipe < 400) return;
     var card = e.target.closest('.task'); if (!card) return;
     if (e.target.closest('.check')) toggle(card.dataset.id, card);
+    else if (e.target.closest('.t-basket')) basketSheet(card.dataset.id);
     else editSheet(card.dataset.id);
   });
   document.querySelector('.filters').addEventListener('click', function (e) {
@@ -4197,6 +4652,7 @@
 
   fillRepeats();
   render();
+  loadPics();
   checkAlarms();
   takeImportHash();   // opened from a backup link
   window.addEventListener('hashchange', function () { takeImportHash(); if (pendingImport && !$('sheet').hidden) closeSheet(); setTimeout(autoPrompts, 400); });

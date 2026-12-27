@@ -141,6 +141,11 @@
       <button type="button" id="bannerBtn" class="btn small banner-btn">Review</button>
     </div>
 
+    <div id="quickRow" class="quick-row" hidden>
+      <button type="button" id="nowBtn" class="quick-btn main">🎯 What now?</button>
+      <button type="button" id="planBtn" class="quick-btn">🌅 Plan tomorrow</button>
+    </div>
+
     <div id="filterRow" class="filter-row">
       <div class="filters" role="tablist">
         <button type="button" data-f="all" role="tab">All<span class="n" id="nAll"></span></button>
@@ -182,6 +187,8 @@
 <div id="sheet" class="sheet" role="dialog" aria-modal="true" hidden></div>
 <input type="file" id="importFile" hidden>
 
+<script src="emoji.js"></script>
+<script src="companion.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
