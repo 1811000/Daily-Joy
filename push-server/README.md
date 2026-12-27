@@ -53,6 +53,11 @@ You need: a free Cloudflare account, and the iPhone app installed on the Home Sc
 - The server only sees the reminder titles and times you have, and only for your own phone.
 - If something fails, the Worker's **Logs** tab in Cloudflare shows the errors.
 
+## Update for Basket Joy (one Smart add for both apps)
+The worker gained `/shop`, which does for the shopping list app Basket Joy (https://github.com/1811000/munchie) what `/parse` does for Daily Joy. Both apps use this one Worker, its one AI engine and its one key. Paste the new `worker.js` into Cloudflare (**Edit code**) and **Deploy**. Keys, bindings, storage and alerts stay as they are.
+If Smart add was never set up, also do Option A or B under "Update for v26p" below.
+Basket Joy sends the spoken sentence, the date and time, and the id, name, amount and day of up to 60 open items. Nothing is stored except the daily counter, which works per phone and per app.
+
 ## Update for v26au (Siri inbox removed)
 The Siri inbox (the /add and /pull endpoints) is gone from both the app and the worker. This update is optional and nothing breaks if you skip it. To tidy up, paste the new worker.js into Cloudflare (Edit code) and Deploy. Nothing else changes; your keys and KV stay.
 
