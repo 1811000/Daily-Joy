@@ -52,7 +52,7 @@
   var PALKEY_THEME = 'dailyjoy.palette', PALSEEN = 'dailyjoy.palSeen';
   var PALETTES = [
     { id: 'christmas', e: '🎄', n: 'Christmas', a: ['#c81d25', '#15803d'], d: ['#7f1d1d', '#14532d'], m: ['#c81d25', '#7f1d1d'], c: ['#c81d25', '#15803d', '#facc15', '#f87171', '#4ade80', '#fde68a', '#fb923c'], isNew: true },
-    { id: 'candy', e: '🍬', n: 'Candy', a: ['#ff6384', '#ffa743'], d: ['#3a2160', '#8a3a6e'], m: ['#ff6f7d', '#3a2160'], c: CONFETTI.slice() },
+    { id: 'candy', e: '🍬', n: 'Candy', a: ['#e8356f', '#ff8f4d'], d: ['#3a2160', '#8a3a6e'], m: ['#e8356f', '#3a2160'], c: CONFETTI.slice() },
     { id: 'ocean', e: '🌊', n: 'Ocean', a: ['#0369a1', '#0d9488'], d: ['#0b3b5c', '#0f766e'], m: ['#0369a1', '#0b3b5c'], c: ['#0ea5e9', '#14b8a6', '#38bdf8', '#2dd4bf', '#6366f1', '#a5f3fc', '#22c55e', '#facc15'] },
     { id: 'forest', e: '🌿', n: 'Forest', a: ['#15803d', '#4d7c0f'], d: ['#12432a', '#3f7d2a'], m: ['#15803d', '#12432a'], c: ['#16a34a', '#84cc16', '#4ade80', '#a3e635', '#facc15', '#14b8a6', '#fb923c', '#bef264'] },
     { id: 'sunset', e: '🌅', n: 'Sunset', a: ['#ea580c', '#9333ea'], d: ['#7c2d12', '#6b21a8'], m: ['#ea580c', '#7c2d12'], c: ['#f97316', '#f43f5e', '#c026d3', '#fbbf24', '#fb7185', '#a855f7', '#facc15', '#fb923c'] },
@@ -344,7 +344,8 @@
     else if (done === total) msg = 'All ' + total + ' done. Amazing! 🎉';
     else if (!done) msg = total + ' to go. Let’s get started! 🚀';
     else msg = done + ' of ' + total + ' done. ' + (ratio < 0.5 ? 'Great start! 🌱' : 'Almost there! 💪');
-    $('sub').textContent = shortDate(view) + ' · ' + msg;
+    $('titleDate').textContent = (n >= -1 && n <= 1) ? shortDate(view) : MON[view.getMonth()] + ' ' + view.getDate();
+    $('sub').textContent = msg;
     var bar = $('ringBar');
     bar.style.strokeDasharray = RING_C;
     bar.style.strokeDashoffset = RING_C * (1 - ratio);
@@ -359,7 +360,7 @@
     var tk = key(today());
     var late = n === 0 ? tasks.filter(function (t) { return !t.Done && t.Date < tk; }) : [];
     $('banner').hidden = !late.length;
-    if (late.length) $('bannerText').textContent = '⏰ ' + late.length + ' unfinished task' + (late.length > 1 ? 's' : '') + ' from earlier days';
+    if (late.length) $('bannerText').textContent = '⏰ ' + late.length + ' unfinished from earlier';
 
     // filters
     var shown = dayTasks.filter(function (t) { return !catFilter || t.Category === catFilter; });
@@ -389,7 +390,7 @@
     e.hidden = visible > 0;
     if (!visible) {
       var em;
-      if (!total) em = [xe('🌤️', '🎄'), 'A fresh, empty day!', 'Type a task above and press Enter ✨'];
+      if (!total) em = [xe(palChoice(), '🎄'), 'A fresh, empty day!', 'Type a task above, or tap the mic and say it ✨'];
       else if (filter === 'todo' && !sTodo.length && !catFilter) em = [xe('🎉', '🎁'), 'Nothing left to do!', 'Everything here is done. Treat yourself 🍦'];
       else if (filter === 'done' && !sDone.length && !catFilter) em = [xe('💪', '⛄'), 'Nothing finished yet', 'You’ve got this. Pick one small task to start!'];
       else em = [xe('🔍', '🔔'), 'Nothing here', 'Try another filter'];
@@ -416,23 +417,26 @@
   var badgeShown = -1;
 
   function card(t) {
-    var c = cat(t.Category), p = prio(t.Priority), meta = '';
+    var c = cat(t.Category), p = prio(t.Priority), meta = '', info = [];   // meta: coloured pills for what needs attention, info: one quiet line
     var isLate = !t.Done && t.Time && t.Date === key(today()) && t.Time < pad(new Date().getHours()) + ':' + pad(new Date().getMinutes());
     if (topIds[t.Id]) meta += '<span class="tag" style="--tc:var(--accent)">📌 Top</span>';
-    if (t.Nag && !t.Done && t.Time) meta += '<span class="tag" style="--tc:#7a6e8e">🔔 Keeps reminding</span>';
-    if (t.Time) meta += '<span class="tag" style="--tc:' + (isLate ? '#ef4444' : '#7a6e8e') + '">' + (isLate ? '⏰ ' : '🕒 ') + timeDisp(t.Time) + '</span>';
-    if (t.Priority !== 1) meta += '<span class="tag" style="--tc:' + p.color + '">' + p.emoji + ' ' + p.name + '</span>';
-    if (t.Repeat) meta += '<span class="tag" style="--tc:#7a6e8e">🔁 ' + REPEAT[t.Repeat].name + '</span>';
+    if (t.Priority === 2) meta += '<span class="tag" style="--tc:' + p.color + '">' + p.emoji + ' ' + p.name + '</span>';
+    if (t.Time && isLate) meta += '<span class="tag late">⏰ ' + timeDisp(t.Time) + '</span>';
+    else if (t.Time) info.push('<b>' + timeDisp(t.Time) + '</b>');
+    info.push(c.name);
+    if (t.Repeat) info.push(REPEAT[t.Repeat].name);
+    if (t.Priority === 0) info.push(p.name + ' priority');
     if (t.Items && t.Items.length) {
       var itDone = t.Items.filter(function (x) { return x.D; }).length;
-      meta += '<span class="tag" style="--tc:' + (itDone === t.Items.length ? '#22c55e' : '#7a6e8e') + '">☑️ ' + itDone + '/' + t.Items.length + '</span>';
+      info.push(itDone + '/' + t.Items.length + ' steps');
     }
-    meta += '<span class="tag" style="--tc:' + c.color + '">' + c.name + '</span>';
+    if (t.Nag && !t.Done && t.Time) info.push('<span aria-label="Keeps reminding">🔔</span>');
     return '<article class="task' + (t.Done ? ' done' : '') + '" data-id="' + t.Id + '" style="--cc:' + c.color + '">' +
       '<button type="button" class="check" aria-label="' + (t.Done ? 'Mark not done' : 'Mark done') + '"></button>' +
       '<div class="t-body"><div class="t-title">' + esc(t.Title) + '</div>' +
       (t.Notes ? '<div class="t-notes">' + esc(t.Notes.split('\n')[0]) + '</div>' : '') +
-      '<div class="t-meta">' + meta + '</div></div>' +
+      '<div class="t-info">' + info.map(function (x) { return '<span>' + x + '</span>'; }).join('') + '</div>' +
+      (meta ? '<div class="t-meta">' + meta + '</div>' : '') + '</div>' +
       '<div class="badge" aria-hidden="true">' + c.emoji + '</div></article>';
   }
 
@@ -469,17 +473,17 @@
 
   function renderAddChips() {
     var c = cat(newCat), p = prio(newPrio);
-    $('catChip').innerHTML = '<span class="sw" style="background:' + c.color + '"></span>' + c.emoji + ' ' + c.name;
+    $('catChip').innerHTML = c.emoji + ' ' + c.name;
     $('prioChip').innerHTML = p.emoji + ' ' + p.name;
     $('repChip').textContent = '🔁 ' + (newRepeat ? REPEAT[newRepeat].name : 'Repeat');
     $('repChip').classList.toggle('on', !!newRepeat);
-    $('timeLabel').textContent = newTime ? '🕒 ' + timeDisp(newTime) : '🕒 Add time';
+    $('timeLabel').textContent = newTime ? '🕒 ' + timeDisp(newTime) : '🕒 Time';
     $('newTime').value = newTime;
     $('timeClear').hidden = !newTime;
     if (!newDay) newWkOff = 0;
     document.querySelectorAll('#dayChips .chip').forEach(function (b) { b.classList.toggle('on', b.dataset.day === newDay); });
     var wd = weekendDate(newWkOff);
-    $('dayChips').querySelector('[data-day="weekend"]').textContent = newDay === 'weekend' ? '🎉 ' + WD[wd.getDay()] + ' ' + MON[wd.getMonth()] + ' ' + wd.getDate() : '🎉 This weekend';
+    $('dayChips').querySelector('[data-day="weekend"]').textContent = newDay === 'weekend' ? '🎉 ' + WD[wd.getDay()] + ' ' + MON[wd.getMonth()] + ' ' + wd.getDate() : '🎉 Weekend';
   }
 
   // ---------- Actions ----------
@@ -923,7 +927,8 @@
       if (!b) return;
       b.classList.toggle('listening', on);
       b.setAttribute('aria-label', on ? 'Cancel listening' : 'Add by voice');
-      b.textContent = on ? '✕' : '🎤';
+      if (!b.dataset.icon) b.dataset.icon = b.innerHTML;   // the mic drawing from index.html
+      b.innerHTML = on ? '✕' : b.dataset.icon;
     });
   }
   function voiceAdd() {
@@ -1439,7 +1444,7 @@
       };
     });
   }
-  // The 📥 button at the top: read what was copied and go straight to the preview. If the clipboard can't be read
+  // The 📥 button under the list: read what was copied and go straight to the preview. If the clipboard can't be read
   // (or is empty), open the Import sheet so the code can be pasted by hand.
   // The read happens only on the tap (iOS allows it only from a user gesture). Whatever goes wrong, it is one short message and nothing else.
   var clipBusy = false;
@@ -1566,6 +1571,7 @@
     s.innerHTML = '<div class="grab"></div>' + html;
     s.style.transform = ''; s.style.transition = ''; b.style.opacity = ''; b.style.transition = '';   // clear any drag leftovers
     s.hidden = false; b.hidden = false;
+    s.scrollTop = 0;   // a new sheet starts at its top, not where the last one was scrolled to (only works once it is visible)
     requestAnimationFrame(function () { requestAnimationFrame(function () { s.classList.add('show'); b.classList.add('show'); }); });
     if (mount) mount(s);
   }
@@ -1761,7 +1767,7 @@
     WEEKEND_OPTS.forEach(function (o) {
       html += '<button type="button" class="opt' + (o[0] === cur ? ' on' : '') + '" data-v="' + o[0] + '"><span class="oe">🎉</span>' + o[1] + '</button>';
     });
-    openSheet(html + '</div><p class="muted">“This weekend” above the add bar, and “weekend” in a sentence, use these days.</p>', function (s) {
+    openSheet(html + '</div><p class="muted">“Weekend” above the add bar, and “weekend” in a sentence, use these days.</p>', function (s) {
       s.querySelectorAll('.opt').forEach(function (b) {
         b.onclick = function () {
           lsSet(WEEKEND, b.dataset.v);
@@ -2010,7 +2016,7 @@
       somedayDone.slice().reverse().slice(0, 30).map(function (d) {
         return '<div class="sd-donerow">' + cat(d.Category).emoji + ' ' + esc(d.Title) + ' <span class="muted">· ' + esc(friendly(parseKey(d.Done))) + '</span></div>';
       }).join('') + '</details>' : '';
-    var html = '<h2>Someday</h2>' +
+    var html = '<h2>💭 Someday</h2>' +
       '<p class="muted">Things you’ll do one day. They stay out of your daily plan until you pick a day.</p>' +
       '<div class="sd-msg" id="sdMsg"' + (msg ? '' : ' hidden') + '>' + esc(msg || '') + '</div>' +
       '<input class="field" id="sdTitle" maxlength="200" placeholder="Add something for one day…" aria-label="New idea">' +
@@ -2251,7 +2257,7 @@
   function mi(a) {
     switch (a) {
       case 'palette': return [a, '🎨', 'Themes', paletteObj().n + ' · ' + (savedTheme() === 'dark' ? 'Dark' : savedTheme() === 'light' ? 'Light' : 'Auto')];
-      case 'someday': return [a, '', 'Someday', someday.length ? someday.length + (someday.length === 1 ? ' idea' : ' ideas') : 'For one day'];
+      case 'someday': return [a, '💭', 'Someday', someday.length ? someday.length + (someday.length === 1 ? ' idea' : ' ideas') : 'For one day'];
       case 'upcoming': var upN = upcomingList().length; return [a, '🗓️', 'Coming up', upN ? upN + (upN === 1 ? ' task' : ' tasks') : 'Nothing yet'];
       case 'search': return [a, '🔍', 'Search', 'Tasks, notes, ideas'];
       case 'today': return [a, '☀️', 'Jump to today', ''];
@@ -2284,7 +2290,7 @@
     return '<button type="button" class="opt" data-a="' + it[0] + '"><span class="oe">' + it[1] + '</span><span class="ol">' + it[2] + (a === 'palette' && newThemePending() ? ' <span class="pal-new inline">New</span>' : '') + '</span><span class="os">' + it[3] + '</span></button>';
   }
   function optSection(title, acts) {
-    return '<div class="section-h">' + title + '</div>' + acts.map(optRow).join('');
+    return '<div class="section-h">' + title + '</div><div class="opt-group">' + acts.map(optRow).join('') + '</div>';
   }
   function bindOpts(s) {
     s.querySelectorAll('.opt').forEach(function (b) { b.onclick = function () { runAct(b.dataset.a); }; });
@@ -2292,7 +2298,7 @@
   // A small grouped sheet with a way back to Settings.
   function groupSheet(title, intro, acts) {
     var html = '<h2>' + title + '</h2>' + (intro ? '<p class="muted">' + intro + '</p>' : '') +
-      '<div class="opts">' + acts.map(optRow).join('') + '</div>' +
+      '<div class="opts"><div class="opt-group">' + acts.map(optRow).join('') + '</div></div>' +
       '<div class="sheet-actions"><button type="button" class="btn soft" id="subBack">‹ Settings</button></div>';
     openSheet(html, function (s) { bindOpts(s); $('subBack').onclick = menuSheet; });
   }
@@ -3273,14 +3279,18 @@
     var i = briefInfo();
     return !!(i.open.length || i.late || i.sd);
   }
+  // One task line in the morning and evening cards
+  function dayRow(t) {
+    return '<li style="--cc:' + cat(t.Category).color + '"><span>' + esc(t.Title) + (t.Priority === 2 ? ' 🔥' : '') + '</span>' + (t.Time ? '<b>' + esc(timeDisp(t.Time)) + '</b>' : '') + '</li>';
+  }
   function briefSheet() {
     lsSet(BRIEFSHOWN, key(today()));
     var i = briefInfo(), n = i.open.length, st = streakCount();
     var html = '<h2>☀️ ' + (new Date().getHours() < 12 ? 'Good morning' : 'Hello') + (myName() ? ', ' + esc(myName()) : '') + '</h2>';
     if (n) {
       html += '<div class="recap"><div class="recap-big">' + n + '</div><div class="recap-title">' + (n === 1 ? 'task' : 'tasks') + ' for today</div></div>' +
-        '<ul class="steps">' + i.open.slice(0, 6).map(function (t) {
-          return '<li>' + (t.Time ? '<b>' + esc(timeDisp(t.Time)) + '</b> · ' : '') + esc(t.Title) + (t.Priority === 2 ? ' 🔥' : '') + '</li>';
+        '<ul class="day-list">' + i.open.slice(0, 6).map(function (t) {
+          return dayRow(t);
         }).join('') + (n > 6 ? '<li>…and ' + (n - 6) + ' more</li>' : '') + '</ul>';
     } else {
       html += '<div class="recap"><div class="recap-big">🌿</div><div class="recap-title">A free day. Nothing planned yet</div></div>';
@@ -3320,7 +3330,7 @@
       (all.length ? 'of ' + plural(all.length, 'task') + ' finished today' + (!open.length ? '. All done! 🎉' : '') : 'No tasks today') + '</div></div>';
     if (open.length) {
       html += '<p class="muted">' + plural(open.length, 'task') + ' still open:</p>' +
-      '<ul class="steps">' + open.slice(0, 6).map(function (t) { return '<li>' + esc(t.Title) + '</li>'; }).join('') + (open.length > 6 ? '<li>…and ' + (open.length - 6) + ' more</li>' : '') + '</ul>' +
+      '<ul class="day-list">' + open.slice(0, 6).map(dayRow).join('') + (open.length > 6 ? '<li>…and ' + (open.length - 6) + ' more</li>' : '') + '</ul>' +
       '<div class="opts"><button type="button" class="opt" data-v="move"><span class="oe">➡️</span><span class="ol">Move them to tomorrow</span></button>' +
       '<button type="button" class="opt" data-v="keep"><span class="oe">👍</span><span class="ol">Leave them for now</span></button></div>';
     } else {

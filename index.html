@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#ff6f7d">
+<meta name="theme-color" content="#e8356f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -79,10 +79,9 @@
     <div class="hero-main">
       <div class="hero-text">
         <div id="greet" class="greet"></div>
-        <h1 id="title"></h1>
+        <div class="title-row"><h1 id="title"></h1><span id="titleDate" class="title-date"></span></div>
         <div id="sub" class="sub"></div>
         <div id="streak" class="streak" hidden></div>
-        <button type="button" id="palBtn" class="pal" aria-label="Your level, badges and companion"><span id="palFace" class="pal-face"></span><span class="pal-info"><b id="palLvl"></b><span class="pal-bar"><i id="palFill"></i></span></span></button>
       </div>
       <div class="ring" id="ringBtn" role="button" tabindex="0" aria-label="Your level and badges">
         <svg viewBox="0 0 84 84" width="84" height="84">
@@ -96,7 +95,9 @@
 
     <div class="xmas-lights" aria-hidden="true"><i style="--c:#facc15;--d:0s"></i><i style="--c:#f87171;--d:.4s"></i><i style="--c:#4ade80;--d:.8s"></i><i style="--c:#60a5fa;--d:1.2s"></i><i style="--c:#fde68a;--d:.2s"></i><i style="--c:#fb7185;--d:.6s"></i><i style="--c:#86efac;--d:1s"></i><i style="--c:#facc15;--d:1.4s"></i><i style="--c:#f87171;--d:.3s"></i><i style="--c:#4ade80;--d:.9s"></i><i style="--c:#60a5fa;--d:1.5s"></i><i style="--c:#fde68a;--d:.7s"></i></div>
 
-    <div class="week-month"><label class="jump"><span id="weekMonth" aria-live="polite"></span><span class="caret" aria-hidden="true">▾</span><input type="date" id="jumpDate" class="native-overlay" aria-label="Jump to a date"></label></div>
+    <div class="week-month"><label class="jump"><span id="weekMonth" aria-live="polite"></span><span class="caret" aria-hidden="true">▾</span><input type="date" id="jumpDate" class="native-overlay" aria-label="Jump to a date"></label>
+      <button type="button" id="palBtn" class="pal" aria-label="Your level, badges and companion"><span id="palFace" class="pal-face"></span><span class="pal-info"><b id="palLvl"></b><span class="pal-bar"><i id="palFill"></i></span></span></button>
+    </div>
     <nav class="week" aria-label="Choose a day">
       <button type="button" id="prevWeek" class="week-arrow" aria-label="Previous week">‹</button>
       <div id="days" class="days"></div>
@@ -111,8 +112,6 @@
       <button type="button" id="hintClose" class="hint-close" aria-label="Dismiss">✕</button>
     </div>
 
-    <button type="button" id="clipBtn" class="clip-btn"><span class="clip-e" aria-hidden="true">📥</span><span id="clipLabel">Import from clipboard</span></button>
-
     <form id="addForm" class="add-card" autocomplete="off">
       <div class="add-row">
         <span class="spark" aria-hidden="true">✨</span>
@@ -122,9 +121,9 @@
       <div class="add-chips day-chips" id="dayChips">
         <button type="button" class="chip" data-day="tonight">🌙 Tonight</button>
         <button type="button" class="chip" data-day="tomorrow">🌅 Tomorrow</button>
-        <button type="button" class="chip" data-day="weekend">🎉 This weekend</button>
+        <button type="button" class="chip" data-day="weekend">🎉 Weekend</button>
       </div>
-      <div class="add-chips">
+      <div class="add-chips opt-chips">
         <button type="button" id="catChip" class="chip"></button>
         <button type="button" id="prioChip" class="chip"></button>
         <button type="button" id="repChip" class="chip"></button>
@@ -135,7 +134,7 @@
 
     <div id="banner" class="banner" hidden>
       <span id="bannerText"></span>
-      <button type="button" id="bannerBtn" class="btn primary small">Review 👀</button>
+      <button type="button" id="bannerBtn" class="btn small banner-btn">Review</button>
     </div>
 
     <div class="filters" role="tablist">
@@ -152,6 +151,8 @@
       <div class="quote-h">💡 Daily spark</div>
       <div id="quote"></div>
     </div>
+
+    <button type="button" id="clipBtn" class="clip-btn"><span class="clip-e" aria-hidden="true">📥</span><span id="clipLabel">Import from clipboard</span></button>
   </main>
 </div>
 
@@ -160,7 +161,7 @@
   <input id="stickyTitle" type="text" placeholder="Add a task…" enterkeyhint="done" aria-label="New task">
   <button type="submit" class="add-btn" aria-label="Add task">+</button>
 </form>
-<button type="button" id="fabMic" class="fab-mic show" aria-label="Add by voice">🎤</button>
+<button type="button" id="fabMic" class="fab-mic show" aria-label="Add by voice"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>
 <div id="toast" class="toast" role="status"></div>
 <div id="offlineBar" class="update-bar offline-bar" role="status" hidden><span>📶 <b>No internet connection.</b> To use Smart add and for a better experience, connect to Wi-Fi or cellular data.</span><button type="button" id="offlineClose" class="hint-close" aria-label="Dismiss">✕</button></div>
 <div id="updateBar" class="update-bar" role="status" hidden><span>✨ A new version is ready</span><button type="button" id="updateBtn" class="btn primary small">Refresh</button></div>
