@@ -6,6 +6,7 @@
 //   POST /unsubscribe  the phone turns alerts off
 //   POST /parse        "Smart add" for Daily Joy: turns one sentence into tasks (optional)
 //   POST /shop         "Smart add" for Basket Joy, the shopping list app: turns one sentence into things to buy
+//   POST /hear         turns a short recording into words, and works out by itself if it is Arabic or English
 //   every minute (cron) it sends an empty "ping" to the phone when a reminder is due
 //
 // Needs: a KV namespace bound as DJ, a secret VAPID_JWK (made by make-keys.html),
@@ -34,6 +35,7 @@ export default {
     if (!body || typeof body !== 'object' || Array.isArray(body)) return reply({ error: 'Bad JSON' }, 400);
     if (url.pathname === '/parse') return parseTasks(body, env, request);
     if (url.pathname === '/shop') return parseShopping(body, env, request);
+    if (url.pathname === '/hear') return hear(body, env, request);
     if (url.pathname === '/sync') return sync(body, env);
     if (url.pathname === '/due') return due(body, env);
     if (url.pathname === '/unsubscribe') return unsubscribe(body, env);
@@ -436,6 +438,33 @@ function upcomingDays(now) {
 
 // Claude when its key is set (best quality); otherwise Cloudflare's own AI, which needs no outside account.
 // options: a model, max_tokens and reasoning_effort for Cloudflare's AI, when the usual ones don't fit.
+// ---------- Listening: a short recording in, the words out ----------
+// The recording is a small WAV file in base64. It is passed to Cloudflare's own speech model and not kept.
+const MAX_AUDIO = 1500000;   // about 35 seconds of 16 kHz sound
+const HEAR_MODEL = '@cf/openai/whisper-large-v3-turbo';
+async function hear(body, env, request) {
+  if (!env.AI) return reply({ error: 'not_set_up' }, 503);
+  const audio = String(body.audio || '');
+  if (audio.length < 1000 || audio.length > MAX_AUDIO || !/^[A-Za-z0-9+/]+=*$/.test(audio)) return reply({ error: 'No sound' }, 400);
+  const giveBack = await takeTurn(body, env, request);
+  if (!giveBack) return reply({ error: 'limit' }, 429);
+  const listen = async function (language) {
+    const out = await env.AI.run(HEAR_MODEL, Object.assign({ audio: audio, vad_filter: true, condition_on_previous_text: false }, language ? { language: language } : {}));
+    return { text: String((out && out.text) || '').replace(/\s+/g, ' ').trim().slice(0, 600), language: String((out && out.transcription_info && out.transcription_info.language) || '').slice(0, 12) };
+  };
+  try {
+    let got = await listen('');
+    // Only Arabic and English are spoken here. A short Arabic sentence can be mistaken for Persian or Urdu, so another language gets a second try.
+    if (got.text && got.language && !/^(ar|en)/i.test(got.language)) got = await listen(/[\u0600-\u06FF]/.test(got.text) ? 'ar' : 'en');
+    // With no speech in it, the model can answer with a line it knows from video subtitles.
+    if (/نانسي قنقر|اشتركوا في القناة|^thank(s| you) for watching[.!]*$/i.test(got.text)) got.text = '';
+    return reply(got);
+  } catch (e) {
+    await giveBack();
+    return reply({ error: 'upstream_ai' }, 502);
+  }
+}
+
 function askAI(env, question, rules, schema, options) {
   return env.ANTHROPIC_API_KEY ? askClaude(env, question, rules, schema) : askWorkersAI(env, question, rules, schema, options);
 }

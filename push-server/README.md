@@ -55,7 +55,8 @@ You need: a free Cloudflare account, and the iPhone app installed on the Home Sc
 
 ## Update for Basket Joy (one Smart add for both apps)
 The worker gained `/shop`, which does for the shopping list app Basket Joy (https://github.com/1811000/munchie) what `/parse` does for Daily Joy. Both apps use this one Worker, its one AI engine and its one key. This version is live since 27 December 2026. To set it up again, paste `worker.js` into Cloudflare (**Edit code**) and **Deploy**; keys, bindings, storage and alerts stay as they are.
-With Cloudflare's own AI, `/shop` uses `@cf/openai/gpt-oss-120b` (a **Text** variable `SHOP_MODEL` picks another). It understood 39 of 40 Egyptian Arabic test sentences; the model `/parse` uses managed 9 of 20 and sometimes never finished its answer.
+With Cloudflare's own AI, `/shop` and `/parse` use `@cf/openai/gpt-oss-120b` (the **Text** variables `SHOP_MODEL` and `AI_MODEL` pick another). It understood 39 of 40 Egyptian Arabic shopping sentences and 19 of 20 planner sentences; the smaller model used before managed 9 of 20 and 16 of 20. What is said in Arabic comes back in English.
+`/hear` turns a short recording into words and works out by itself if it is Arabic or English. It always uses Cloudflare's own AI (`@cf/openai/whisper-large-v3-turbo`), and the recording is not kept.
 Before replacing the live code, check that it still matches this file: changes made only in Cloudflare would be lost.
 If Smart add was never set up, also do Option A or B under "Update for v26p" below.
 Basket Joy sends the spoken sentence, the date and time, and the id, name, amount and day of up to 60 open items. Nothing is stored except the daily counter, which works per phone and per app.
