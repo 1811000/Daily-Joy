@@ -1040,16 +1040,21 @@
       b.innerHTML = on ? '✕' : b.dataset.icon;
     });
   }
+  // The iPhone's voice typing can go deaf after its first use (iOS 27, WebKit bug 321436): it listens, hears nothing, and
+  // sometimes never says that it ended. So the app ends the session itself, and says what helps: only a full restart does.
+  var voiceWorked = false;
   function voiceAdd() {
     if (!SR) { say('Voice isn’t supported in this browser. Use the 🎤 on your keyboard instead.'); return; }
     // Tapping the mic again while it listens cancels: what you said is thrown away and nothing is added.
-    if (listening) { rec.cancelled = true; try { rec.abort(); } catch (e) { try { rec.stop(); } catch (e2) {} } return; }
+    if (listening) { rec.cancelled = true; try { rec.abort(); } catch (e) { try { rec.stop(); } catch (e2) {} } rec.finish(); return; }
     // First time Smart add would be used: say plainly what is sent, once.
     if (smartOn() && PUSH_SERVER && !lsGet(SMARTNOTE)) { smartNoteSheet(); return; }
     // Show the words in the add bar you can see: the bottom one when it has slid up, else the top one.
     var input = $('stickyAdd').classList.contains('show') ? $('stickyTitle') : $('newTitle'), prev = input.value, heard = '', full = '';
     try { rec = new SR(); } catch (e) { say('Voice isn’t available here 🎙️'); return; }
-    var me = rec;
+    var me = rec, over = false, told = false;
+    // Reminder sounds leave the sound system on; let go of it so it can't be in the way of the microphone.
+    try { if (audio && audio.state === 'running' && !alarmShowing) audio.suspend(); } catch (e) {}
     rec.lang = voiceLang();
     rec.interimResults = true;
     rec.continuous = false;
@@ -1059,10 +1064,11 @@
     var quiet = null;
     function stopSoon(ms) {
       clearTimeout(quiet);
-      quiet = setTimeout(function () { try { rec.stop(); } catch (e) {} }, ms);
+      quiet = setTimeout(function () { try { me.stop(); } catch (e) {} quiet = setTimeout(me.finish, 1500); }, ms);
     }
     rec.onstart = function () { say('Listening… say it like “Gym at 6pm tomorrow”. Tap ✕ to cancel 🎙️'); stopSoon(7000); };
     rec.onresult = function (e) {
+      if (over) return;
       var interim = '';
       for (var i = e.resultIndex; i < e.results.length; i++) {
         if (e.results[i].isFinal) heard += e.results[i][0].transcript + ' ';
@@ -1073,21 +1079,26 @@
       if (full) stopSoon(1500);
     };
     rec.onerror = function (e) {
-      if (e.error === 'aborted') return;
+      if (over || e.error === 'aborted' || e.error === 'no-speech') return;   // finish() tells about hearing nothing
+      told = true;
       say(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Microphone is blocked. Allow it for Daily Joy in Settings.'
-        : e.error === 'no-speech' ? 'Didn’t hear anything. Tap 🎤 and try again.'
         : 'Voice didn’t work this time. Try again 🎙️');
     };
-    rec.onend = function () {
-      clearTimeout(quiet);
+    rec.onend = rec.finish = function () {
+      if (over) return;
+      over = true; clearTimeout(quiet);
       listening = false; setMic(false);
       if (me.cancelled) { input.value = prev; say('Cancelled. Nothing was added.'); return; }
-      if (full) { input.value = ''; smartAdd(full, false); }
-      else input.value = prev;
+      if (full) { voiceWorked = true; input.value = ''; smartAdd(full, false); return; }
+      input.value = prev;
+      if (told) return;
+      if (voiceWorked && /iphone|ipad|ipod/i.test(navigator.userAgent)) say('The iPhone’s voice typing got stuck. Close Daily Joy fully and open it again, or use the 🎤 on your keyboard.', null, 8000);
+      else say('Didn’t hear anything. Tap 🎤 and try again.', null, 3500);
     };
     listening = true; setMic(true);
+    stopSoon(7000);   // also when it never gets as far as starting
     try { rec.start(); }
-    catch (e) { listening = false; setMic(false); input.value = prev; say('Voice didn’t start. Try again 🎙️'); }
+    catch (e) { over = true; clearTimeout(quiet); listening = false; setMic(false); input.value = prev; say('Voice didn’t start. Try again 🎙️'); }
   }
 
   function toggle(id, el) {
@@ -2955,6 +2966,7 @@
     chimeEl.addEventListener('pause', releaseChime);
   }
   function unlockAudio() {
+    if (listening && !alarmShowing) return;   // the microphone has the sound system now
     if (!webMode) { try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {} }
     if (webMode) {
       // Web Audio only: no <audio> element, so iOS shows no "Now Playing" card on the lock screen.
