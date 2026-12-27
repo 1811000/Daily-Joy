@@ -187,9 +187,15 @@
     try { var o = JSON.parse(localStorage.getItem(SERIES) || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; }
     catch (e) { return {}; }
   }
+  // Shown a moment later, so the "Added …" message of the same tap does not cover it.
+  var fullTimer = null;
+  function saveFailed() {
+    clearTimeout(fullTimer);
+    fullTimer = setTimeout(function () { say('This phone’s storage is full, so that was not saved 😢 Back up in Menu > Export, then clear Recently removed', null, 9000); }, 700);
+  }
   function save() {
     try { localStorage.setItem(STORE, JSON.stringify(tasks)); localStorage.setItem(SERIES, JSON.stringify(series)); queuePush(); }
-    catch (e) { say('Could not save on this device 😢'); }
+    catch (e) { saveFailed(); }
   }
   function snapshot() { return JSON.parse(JSON.stringify(tasks)); }
 
@@ -266,11 +272,13 @@
     series[id] = { Rule: rule, Title: t.Title, Notes: t.Notes, Time: t.Time, Priority: t.Priority, Category: t.Category, Nag: t.Nag, Anchor: t.Date, Through: t.Date };
   }
   // "Gym every Monday at 6pm" -> { rest: "Gym at 6pm", rule: "weekly", weekday: 1 }
-  var EVERY_RX = /(?:^|\s)every\s+(day|weekdays?|week|month|(?:sun|mon|tues|wednes|thurs|fri|satur)day)(?=\s|$|[.,!?])/i;
-  var REPEAT_END_RX = /\s+(daily|weekly|monthly|weekdays)\s*[.!]?$/i;
+  var EVERY_RX = /(?:^|\s)(?:every|each)\s+(day|weekdays?|week|month|(?:sun|mon|tues|wednes|thurs|fri|satur)day)(?=\s|$|[.,!?])/i;
+  // "vitamins daily", "vitamins daily at 8am", "rent monthly, no rush please" (but "the daily news" keeps its word)
+  var REPEAT_END_RX = /\s+(daily|weekly|monthly|weekdays)(?=\s+(?:at|on|from|in the)\s|(?:[\s,.!?]|please|thanks|thank you|no rush|urgent|important|asap|(?:high|low)[- ]priority)*$)/i;
   // "every 2 weeks", "every other week", "every other Monday", "biweekly", "fortnightly"
   var BIWEEK_RX = /(?:^|\s)(?:every\s+(?:other|2|two|second)\s+(?:weeks?|((?:sun|mon|tues|wednes|thurs|fri|satur)day))|bi-?weekly|fortnightly)(?=\s|$|[.,!?])/i;
   function extractRepeat(text) {
+    text = text.replace(/\s+of\s+(?:every|each)\s+month\b/i, ' every month').replace(/\beveryday(?=\s+at\s|\s*$)/i, 'every day');   // "the 1st of every month"
     var b = BIWEEK_RX.exec(text);
     if (b) {
       var brest = (text.slice(0, b.index) + ' ' + text.slice(b.index + b[0].length)).replace(/\s+/g, ' ').trim();
@@ -280,7 +288,7 @@
     }
     var m = EVERY_RX.exec(text), word, rest;
     if (m) { word = m[1].toLowerCase(); rest = (text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim(); }
-    else if ((m = REPEAT_END_RX.exec(text))) { word = m[1].toLowerCase(); rest = text.slice(0, m.index).trim(); }
+    else if ((m = REPEAT_END_RX.exec(text))) { word = m[1].toLowerCase(); rest = (text.slice(0, m.index) + text.slice(m.index + m[0].length)).trim(); }
     else return null;
     if (!rest) return null;
     var wd = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].indexOf(word);
@@ -616,7 +624,13 @@
   // "Gym at 6 pm tomorrow, high priority" ->
   //   { title: "Gym", date: <Date or null>, time: "18:00" or "", priority: 2 or null, category: "health" or "" }
   function parseSpoken(text) {
-    var s = ' ' + text.replace(/[,;]/g, ' ').replace(/[.!?]+(?=\s|$)/g, '').replace(/\s+/g, ' ').trim() + ' ';
+    // Commas, ? and ! inside the sentence stay part of the title. While dates and times are taken out they stand in as
+    // special spaces (which every \s below matches), and come back at the end where they still sit between words.
+    var MARK = { ',': '\u2003', ';': '\u2004', '?': '\u2005', '!': '\u2006' }, UNMARK = { '\u2003': ',', '\u2004': ';', '\u2005': '?', '\u2006': '!' };
+    var curly = text.indexOf('’') >= 0;   // the iPhone keyboard types ’ in "I’ll" and "don’t"
+    var s = ' ' + text.replace(/’/g, "'").replace(/\s+/g, ' ').replace(/\s+(?=[,;?!])/g, '').replace(/[.…]+(?=\s|$)/g, '').trim()
+      .replace(/([,;?!])[,;?!.]*(?=\s|$)/g, function (a, c) { return MARK[c]; }) + ' ';
+    s = s.replace(/\b(black|good) friday\b/gi, '$1\u0001Friday');   // names, not days
     var d = null, time = '', priority = null, tonight = false, m, badDate = '', badTime = '', wdLead = '';
     // Day numbers said in words, before a month: "twenty december", "at twenty first of december", "the twentieth of december"
     var TENS = { twenty: 20, thirty: 30 }, ORDN = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14, fifteenth: 15, sixteenth: 16, seventeenth: 17, eighteenth: 18, nineteenth: 19, twentieth: 20, thirtieth: 30 };
@@ -625,10 +639,18 @@
       var n = ord ? ORDN[ord.toLowerCase()] : TENS[t.toLowerCase()] + (o ? ORDN[o.toLowerCase()] : 0);
       return ' ' + n + ' ';
     });
-    s = s.replace(/\bat\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi, function (a, w) { return 'at ' + NUMW[w.toLowerCase()]; });
+    var HOURW = '(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)';
+    s = s.replace(new RegExp('\\bat\\s+' + HOURW + '(?:\\s+(fifteen|thirty|forty[\\s-]five))?\\b', 'gi'), function (a, w, q) {
+      return 'at ' + NUMW[w.toLowerCase()] + (q ? ':' + (/^fi/i.test(q) ? '15' : /^t/i.test(q) ? '30' : '45') : '');
+    });
+    s = s.replace(new RegExp('\\b((?:half|quarter)\\s+(?:past|to)\\s+)' + HOURW + '\\b', 'gi'), function (a, x, w) { return x + NUMW[w.toLowerCase()]; });
+    s = s.replace(new RegExp('\\b' + HOURW + '(?=\\s*(?:a\\.?m|p\\.?m|o\'clock)\\b)', 'gi'), function (w) { return NUMW[w.toLowerCase()]; });
+    // "tomorrow morning" means in the morning; "morning walk", "night cream" and "movie night" keep their words
+    s = s.replace(/\b(today|tomorrow|(?:sun|mon|tues|wednes|thurs|fri|satur)day)\s+(morning|afternoon|evening|night)(?=\s)/gi, '$1 in the $2');
 
     // priority words
-    if ((m = PRIO_HIGH.exec(s))) { priority = 2; s = s.replace(m[0], ' '); }
+    if ((m = /^\s+(urgent|important|asap)\s*[:\-–]\s*(?=\S)/i.exec(s))) { priority = 2; s = ' ' + s.slice(m[0].length); }
+    else if ((m = PRIO_HIGH.exec(s))) { priority = 2; s = s.replace(m[0], ' '); }
     else if ((m = PRIO_LOW.exec(s))) { priority = 0; s = s.replace(m[0], ' '); }
 
     // "in 20 minutes", "in two hours", "in an hour", "in half an hour", "in 3 days", "in a week"
@@ -681,15 +703,25 @@
     }
 
     // times
+    var EARLY_RX = /\s(?:wake|breakfast|sunrise|fajr|suhoor|morning)(?=\s)/i;
     if (!time) {
       var h, mi;
-      if ((m = /\s(?:at\s+)?noon(?=\s)/i.exec(s))) { time = '12:00'; s = s.replace(m[0], ' '); }
+      // "from 3 to 4pm", "from 11 to 1pm": the start counts (11 to 1pm starts in the morning)
+      if ((m = /\s(?:from\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?\s*(?:to|-|–|until|till)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m|p\.?m)\.?(?=\s)/i.exec(s)) &&
+          +m[1] >= 1 && +m[1] <= 12 && +m[4] >= 1 && +m[4] <= 12 && +(m[2] || 0) <= 59) {
+        var endPm = /^p/i.test(m[6]), h1 = +m[1] % 12, h2 = +m[4] % 12;
+        var startPm = m[3] ? /^p/i.test(m[3]) : (h1 * 60 + +(m[2] || 0) < h2 * 60 + +(m[5] || 0) ? endPm : !endPm);
+        time = pad(h1 + (startPm ? 12 : 0)) + ':' + pad(+(m[2] || 0)); s = s.replace(m[0], ' ');
+      }
+      else if ((m = /\s(?:at\s+)?noon(?=\s)/i.exec(s))) { time = '12:00'; s = s.replace(m[0], ' '); }
       else if ((m = /\s(?:at\s+)?midnight(?=\s)/i.exec(s))) { time = '00:00'; s = s.replace(m[0], ' '); }
-      else if ((m = /\s(?:at\s+)?(half|quarter)\s+(past|to)\s+(\d{1,2})(?=\s)/i.exec(s)) && +m[3] >= 1 && +m[3] <= 12) {
-        h = +m[3]; if (h >= 1 && h <= 6 && !/morning/i.test(s)) h += 12;
+      else if ((m = /\s(?:at\s+)?(half|quarter)\s+(past|to)\s+(\d{1,2})(?:\s*(a\.?m|p\.?m)\.?)?(?=\s)/i.exec(s)) && +m[3] >= 1 && +m[3] <= 12) {
+        h = +m[3];
+        if (m[4]) h = h % 12 + (/^p/i.test(m[4]) ? 12 : 0);
+        else if (h >= 1 && h <= 6 && !EARLY_RX.test(s)) h += 12;
         mi = /^h/i.test(m[1]) ? 30 : (/^p/i.test(m[2]) ? 15 : 45);
         if (/^t/i.test(m[2])) h -= 1;
-        time = pad(h % 24) + ':' + pad(mi); s = s.replace(m[0], ' ');
+        time = pad((h + 24) % 24) + ':' + pad(mi); s = s.replace(m[0], ' ');
       }
       else if ((m = /\s(?:at\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(?:o'?clock\s*)?(?:in the|at|this)\s+(morning|afternoon|evening|night)(?=\s)/i.exec(s)) && +m[1] >= 1 && +m[1] <= 12) {
         h = +m[1]; mi = m[2] ? +m[2] : 0; var part = m[3].toLowerCase();
@@ -698,7 +730,7 @@
         else if (h < 12) h += 12;
         time = pad(h) + ':' + pad(mi); s = s.replace(m[0], ' ');
       }
-      else if ((m = /\s(?:at\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])/i.exec(s)) && +m[1] >= 1 && +m[1] <= 12 && (m[2] ? +m[2] : 0) <= 59) {
+      else if ((m = /\s(?:at\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z]|\s+i\b)/i.exec(s)) && +m[1] >= 1 && +m[1] <= 12 && (m[2] ? +m[2] : 0) <= 59) {
         h = +m[1]; mi = m[2] ? +m[2] : 0;
         var pm = /^p/i.test(m[3]);
         if (pm && h < 12) h += 12;
@@ -707,11 +739,17 @@
       }
       else if ((m = /\sat\s+(\d{1,2})(?:[:.](\d{2}))?(?:\s*o'?clock)?(?=\s)(?!\s+(?:of\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s)/i.exec(s)) && +m[1] <= 23 && (m[2] ? +m[2] : 0) <= 59) {
         h = +m[1]; mi = m[2] ? +m[2] : 0;
-        if (h >= 1 && h <= 6) h += 12;                  // "at 6" usually means the evening
+        if (h >= 1 && h <= 6 && !EARLY_RX.test(s)) h += 12;   // "at 6" usually means the evening, but not "wake up at 6"
         else if (h < 12 && (tonight || /\s(?:dinner|supper|drinks|party|evening|night)(?=\s)/i.test(s))) h += 12;   // "dinner at 7" = 19:00
         time = pad(h) + ':' + pad(mi); s = s.replace(m[0], ' ');
       }
-      if (!time && (m = /\s(?:in the\s+|this\s+)?(morning|afternoon|evening|tonight|night)(?=\s)/i.exec(s))) {
+      // "Gym 18:30": a clock time on its own at the end (round minutes only, so "John 3:16" stays)
+      if (!time && (m = /\s(\d{1,2}):([0-5][05])\s*$/.exec(s)) && +m[1] <= 23 && s.slice(0, m.index).trim()) {
+        h = +m[1]; if (h >= 1 && h <= 6 && m[1].length === 1) h += 12;
+        time = pad(h) + ':' + m[2]; s = s.slice(0, m.index) + ' ';
+      }
+      if (!time && ((m = /\s(?:in the\s+|this\s+|at\s+)(morning|afternoon|evening|night)(?=\s)/i.exec(s)) ||
+          (m = /\s(morning|afternoon|evening)\s*$/i.exec(s)))) {
         time = dayTime(m[1].toLowerCase()); s = s.replace(m[0], ' ');
         if (/^(tonight|night)$/i.test(m[1]) && !d) d = today();
       }
@@ -720,15 +758,30 @@
     // A time that looks like one but is not real ("13pm", "6:75pm", "at 24:00") stays in the title, and the user is told.
     if (!time && (m = /\s((?:at\s+)?\d{1,2}(?:[:.]\d{2})?\s*(?:a\.?m|p\.?m)\.?|at\s+\d{1,2}[:.]\d{2})(?=\s)/i.exec(s))) badTime = m[1].trim();
 
-    var title = s.replace(/\s+/g, ' ').trim()
+    // Bring the punctuation back, but not where the word before it was taken out
+    s = s.replace(/^[\s\u2003-\u2006]+/, '').replace(/ [\s\u2003-\u2006]*[\u2003-\u2006]/g, ' ').replace(/[\u2003\u2004]\s*$/, '')
+      .replace(/[\u2003-\u2006]/g, function (c) { return UNMARK[c] + ' '; }).replace(/\u0001/g, ' ');
+    var title = s.replace(/\s+/g, ' ').trim(), before;
+    if (title.length > 7) title = title.replace(/^(?:please|um+|uh+)[\s,]+(?!please)/i, '').replace(/[\s,]+(?:please|thanks|thank you)[?!]?$/i, '');
+    if (/^(?:please\s+)?(?:add|put)\s/i.test(title)) title = title.replace(/\s+(?:to|on)\s+(?:my|the)\s+(?:to-?do\s+|task\s+)?(?:list|tasks?)$/i, '');
+    // "I'm gonna need …", "we need to …", "I'd like to …", "can you remind me to …"
+    title = title.replace(/^(?:can|could|would|will)\s+you\s+(?:please\s+)?(?=(?:add|create|remind|remember|set|write)\b)/i, '')
+      .replace(/^(?:i'm|i am|we're|we are)\s+(?:gonna|going\s+to)\s+(?:need|have|want)\s+(?:to\s+)?/i, '')
+      .replace(/^(?:i'm|i am|we're|we are)\s+(?:gonna\s+|going\s+to\s+(?=(?:add|create|call|text|message|email|e-mail|buy|get|pick|pay|send|book|check|clean|do|finish|write|read|study|walk|go|meet|take|make|cook|wash|feed|water|renew|cancel|order|submit|remind|remember|visit|fix|print|drop|return|practi[cs]e|review|prepare|plan|schedule|watch|wake|sign|update|upload|brush|shower|stretch|sleep|tidy|vacuum|mop|bring|collect|register|apply|reply|answer|pack)\b))/i, '')
+      .replace(/^(?:i|we)(?:\s+(?:also|really|just|still))?\s+(?:need|have|want)\s+to\s+/i, '')
+      .replace(/^(?:i'd|we'd|(?:i|we)\s+would)\s+(?:like|love)\s+(?:to\s+)?/i, '')
+      .replace(/^(?:i've|we've)\s+got\s+to\s+/i, '')
+      .replace(/^(?:we need|we should|we must|we'll|we will|we have to|we gotta)\s+/i, '')
       // command words the user says to the app, never part of the task: "add", "create", "add a task to my list"
       .replace(/^(?:please\s+|can you\s+|could you\s+|would you\s+)?(?:add|create|write down|put on my list)\s+(?:a\s+|an\s+|new\s+|another\s+|this\s+)?(?:(?:task|reminder|to-?do|item|note)\s+)?(?:to\s+(?:my|the)\s+(?:list|tasks?)\s+)?(?:(?:to|that|about)\s+)?/i, '')
       .replace(/^(?:please\s+)?(?:(?:remind me|reminder|remember|don'?t forget|i should|i must|i want|i wanna|i gotta|i got to|i'?ll|i will|set (?:a |an )?reminder)(?:\s+(?:to|for|about|that))?|(?:i need|i have|i got)(?:\s+(?:a|an))?(?:\s+(?:to|for|about|that))?)\s+/i, '')
-      .replace(/^(?:to|and|then)\s+/i, '')
+      .replace(/^(?:to(?!\s+do\s+list)|and|then)\s+/i, '')
       .replace(/\s+(at|on|by|for|to|in|and|then|the|this|next)$/i, '').trim();
+    if (curly) title = title.replace(/'/g, '’');
     if (wdLead && /^(?:drinks|prayers?|brunch|party|night|market|mass|service|movies?|football|game)$/i.test(title)) title = wdLead + ' ' + title.toLowerCase();   // "Friday drinks" keeps its name
     var empty = !title || /^(?:at|on|by|for|to|in|and|then|the|this|next|every|some ?day|one day)$/i.test(title);
     if (!title) title = text.trim();
+    title = title.replace(/[,;]$/, '');
     title = title.charAt(0).toUpperCase() + title.slice(1);
     return { title: title, date: d, time: time, priority: priority, category: guessCat(title), empty: empty, badDate: badDate, badTime: badTime };
   }
@@ -764,7 +817,8 @@
   function addByVoice(text, typed) {
     var sdi = somedayIntent(text);
     if (sdi) { addSomedayFromText(sdi); return; }
-    text = text.replace(/[“”"«»]/g, '').replace(/\s*[,;]+\s*/g, ' ').replace(/\s+/g, ' ').trim();   // dictation adds commas: "6pm, then, call mom"
+    text = text.replace(/^\s*[“"«]([^“”"«»]*)[”"»]\s*$/, '$1').replace(/\s+/g, ' ')
+      .replace(/\s*[,;]+\s*(?=(?:and|then|also)\b)/gi, ' ').replace(/\b(and|then|also)\s*[,;]+\s*/gi, '$1 ').trim();   // dictation adds commas: "6pm, then, call mom"
     var parts = [];
     text.split(SPLIT_RX).forEach(function (x) { parts = parts.concat(splitEvents(x || '')); });
     parts = parts.map(function (x) { return x.trim(); })
@@ -1553,7 +1607,7 @@
   }
   function importData(data) {
     {
-      var added = 0, updated = 0, skipped = 0, badDay = 0, sdAdded = 0, sdDoneAdded = false, profile = null;
+      var added = 0, updated = 0, skipped = 0, badDay = 0, sdAdded = 0, sdChanged = false, sdDoneAdded = false, profile = null;
       var sdBefore = JSON.stringify(someday), sdDoneBefore = JSON.stringify(somedayDone), got = {};
       var undo = withUndo('', function () {
         data.forEach(function (raw) {
@@ -1574,9 +1628,9 @@
           if (raw.Someday === true) {
             var sdn = normSomeday(raw), sdHadId = !!(raw.Id && /^[A-Za-z0-9_-]{1,64}$/.test(String(raw.Id)));
             var sdCur = sdFind(sdn.Id);
-            if (sdCur) Object.assign(sdCur, sdn);
+            if (sdCur) { Object.assign(sdCur, sdn); sdChanged = true; }
             else if (!sdHadId && someday.some(function (x) { return x.Title === sdn.Title && x.Category === sdn.Category; })) skipped++;
-            else { someday.push(sdn); sdAdded++; }
+            else { someday.push(sdn); sdAdded++; sdChanged = true; }
             return;
           }
           var hadId = !!(raw.Id && /^[A-Za-z0-9_-]{1,64}$/.test(String(raw.Id)));
@@ -1594,10 +1648,10 @@
         tasks.forEach(function (t) { if (got[t.Id] && t.Series && !series[t.Series]) { t.Series = ''; t.Repeat = ''; } });
         fillRepeats();
       });
-      if (sdAdded) saveSomeday();
+      if (sdChanged) saveSomeday();
       if (sdDoneAdded) saveSdDone();
       var undoSd = function () {
-        if (sdAdded) { someday = JSON.parse(sdBefore).map(normSomeday); saveSomeday(); }
+        if (sdChanged) { someday = JSON.parse(sdBefore).map(normSomeday); saveSomeday(); }
         if (sdDoneAdded) { somedayDone = JSON.parse(sdDoneBefore).map(normDone); saveSdDone(); }
       };
       var undoAll = function () { undo(); undoSd(); };
@@ -1974,7 +2028,7 @@
   }
   function saveSomeday() {
     try { localStorage.setItem(SOMEDAY, JSON.stringify(someday)); }
-    catch (e) { say('Could not save on this device 😢'); }
+    catch (e) { saveFailed(); }
   }
   function sdFind(id) { for (var i = 0; i < someday.length; i++) if (someday[i].Id === id) return someday[i]; return null; }
   function nextOrder() { var m = 0; someday.forEach(function (x) { if (x.Order > m) m = x.Order; }); return m + 1; }
@@ -1995,7 +2049,7 @@
   function saveSdDone() {
     if (somedayDone.length > 300) somedayDone = somedayDone.slice(-300);
     try { localStorage.setItem(SDDONE, JSON.stringify(somedayDone)); }
-    catch (e) { say('Could not save on this device 😢'); }
+    catch (e) { saveFailed(); }
   }
   function sdExport(s) {
     // Task-shaped, so older versions and the PC app still read the file (they show it as a task for today).
@@ -2584,15 +2638,20 @@
   }
 
   // After an edit: keep the series recipe and the not-yet-done future ones in step with this task.
-  function applyRepeatEdit(t, rule) {
+  // `from` is the day the task was on before the edit: when it moved later, the ones in between still count as coming ones.
+  function applyRepeatEdit(t, rule, from) {
     var sid = t.Series, s = sid && series[sid];
-    function dropFuture() { tasks = tasks.filter(function (x) { return x === t || x.Series !== sid || x.Done || x.Date <= t.Date; }); }
+    from = from && from < t.Date ? from : t.Date;
+    function dropFuture() { tasks = tasks.filter(function (x) { return x === t || x.Series !== sid || x.Done || x.Date <= from; }); }
     if (sid && !rule) {                       // repeat turned off: this stays as a one-off
       dropFuture(); delete series[sid]; t.Series = ''; t.Repeat = ''; return;
     }
     if (!sid && rule) { startSeries(t, rule); fillRepeats(); return; }   // new repeat
     if (!sid) return;
-    if (!s) s = series[sid] = { Rule: rule, Anchor: t.Date, Through: t.Date };
+    if (!s) {   // the repeat was stopped and this one was kept: it only starts again when a different repeat is picked
+      if (rule !== t.Repeat) { startSeries(t, rule); fillRepeats(); }
+      return;
+    }
     var ruleChanged = rule !== s.Rule;
     s.Title = t.Title; s.Notes = t.Notes; s.Time = t.Time; s.Priority = t.Priority; s.Category = t.Category; s.Nag = t.Nag;
     if (ruleChanged) {                        // new pattern: rebuild everything after this one
@@ -2601,7 +2660,7 @@
       tasks.forEach(function (x) { if (x.Series === sid) x.Repeat = rule; });
     } else {                                  // same pattern: refresh the future ones
       tasks.forEach(function (x) {
-        if (x !== t && x.Series === sid && !x.Done && x.Date > t.Date) {
+        if (x !== t && x.Series === sid && !x.Done && x.Date > from) {
           x.Title = t.Title; x.Notes = t.Notes; x.Time = t.Time; x.Priority = t.Priority; x.Category = t.Category; x.Nag = t.Nag;
         }
       });
@@ -2685,7 +2744,7 @@
       s.querySelectorAll('#eFlags button').forEach(function (b) { b.onclick = function () { d[b.dataset.v] = !d[b.dataset.v]; sync(); }; });
       $('ePrev').onclick = function () { d.Date = key(addDays(parseKey(d.Date), -1)); sync(); };
       $('eNext').onclick = function () { d.Date = key(addDays(parseKey(d.Date), 1)); sync(); };
-      $('eDate').onchange = function () { if (this.value) d.Date = this.value; sync(); };
+      $('eDate').onchange = function () { if (validDate(this.value)) d.Date = this.value; sync(); };
       $('eTime').onchange = function () { d.Time = this.value || ''; sync(); };
       $('eNoTime').onclick = function () { d.Time = ''; sync(); };
       $('eCal').onclick = function () {
@@ -2751,6 +2810,7 @@
             var before = snapshot(), seriesBefore = JSON.parse(JSON.stringify(series));
             undoAll = function () { tasks = before.map(normalize); series = seriesBefore; save(); render(); say('Undone ↩️'); };
           }
+          var dayBefore = x.Date;
           diff.forEach(function (k) { if (k === 'Items') x.Items = JSON.parse(now.Items); else if (k !== 'Repeat') x[k] = now[k]; });
           if (!x.Time) x.Nag = false;
           topMsg = '';
@@ -2758,7 +2818,7 @@
             var pinned = tasksOn(x.Date).filter(function (y) { return y !== x && y.Top && !y.Done; });
             if (pinned.length >= 3) { x.Top = false; topMsg = ' (Top 3 is full for that day)'; }
           }
-          applyRepeatEdit(x, diff.indexOf('Repeat') >= 0 ? now.Repeat : x.Repeat);
+          applyRepeatEdit(x, diff.indexOf('Repeat') >= 0 ? now.Repeat : x.Repeat, dayBefore);
           saved = now;
           save(); render();
         }
@@ -3065,10 +3125,10 @@
 
   function checkAlarms() {
     if (!alarmOn || alarmShowing) return;
-    var now = Date.now(), tk = key(today()), next = null;
+    var now = Date.now(), tk = key(today()), yk = key(addDays(today(), -1)), next = null;
     tasks.some(function (t) {
-      if (t.Done || !t.Time || t.Date !== tk) return false;
-      var p = t.Time.split(':'), due = new Date(); due.setHours(+p[0], +p[1], 0, 0);
+      if (t.Done || !t.Time || (t.Date !== tk && t.Date !== yk)) return false;   // yesterday: due just before midnight
+      var p = t.Time.split(':'), due = parseKey(t.Date); due.setHours(+p[0], +p[1], 0, 0);
       var id = t.Id + '|' + t.Date + '|' + t.Time;
       if (snoozed[t.Id]) { if (snoozed[t.Id] > now) return false; delete snoozed[t.Id]; next = t; return true; }
       if (fired[id] || now < due.getTime() || now - due.getTime() > 2 * 3600000) return false;
@@ -3577,7 +3637,7 @@
   // ---------- Focus timer: a countdown for one task, with a chime and bonus XP at the end ----------
   var FOCUSKEY = 'dailyjoy.focus', focusMins = 25, focusOpen = false, focusIv = 0;
   var focusRun = (function () {
-    try { var o = JSON.parse(lsGet(FOCUSKEY) || 'null'); if (o && o.end && o.mins) return o; } catch (e) {}
+    try { var o = JSON.parse(lsGet(FOCUSKEY) || 'null'); if (o && +o.end && +o.mins) { o.title = String(o.title || 'your task'); return o; } } catch (e) {}
     return null;
   })();
   function mmss(ms) { var s = Math.max(0, Math.ceil(ms / 1000)); return pad(Math.floor(s / 60)) + ':' + pad(s % 60); }
@@ -4036,7 +4096,7 @@
   $('importFile').addEventListener('change', function () { if (this.files[0]) importTasks(this.files[0]); this.value = ''; });
 
   // other tabs / the day rolling over
-  window.addEventListener('storage', function (e) { if (e.key === STORE || e.key === SERIES) { tasks = load(); series = loadSeries(); render(); } });
+  window.addEventListener('storage', function (e) { if (e.key === STORE || e.key === SERIES) { tasks = load(); series = loadSeries(); render(); } if (e.key === SOMEDAY) someday = loadSomeday(); });
   var lastDay = key(today());
   function tick() {
     var k = key(today());

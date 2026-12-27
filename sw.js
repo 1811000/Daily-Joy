@@ -1,6 +1,6 @@
 // Daily Joy service worker: caches the app so it opens with no internet.
 // Bump VERSION whenever you change a file so phones pick up the new copy.
-var VERSION = 'dailyjoy-v26bw';
+var VERSION = 'dailyjoy-v26bx';
 // Push server address. Must match PUSH_SERVER in app.js. Leave '' until the Worker is deployed.
 var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
 var FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
@@ -9,7 +9,7 @@ var FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
 self.addEventListener('install', function (e) {
   // Each file on its own: one that fails to download (an icon, say) must not stop the update from installing.
   e.waitUntil(caches.open(VERSION).then(function (c) {
-    return Promise.all(FILES.map(function (f) { return c.add(f).catch(function () {}); }));
+    return Promise.all(FILES.map(function (f) { return c.add(new Request(f, { cache: 'reload' })).catch(function () {}); }));
   }).then(function () { return self.skipWaiting(); }));
 });
 
@@ -71,7 +71,8 @@ self.addEventListener('notificationclick', function (e) {
   );
 });
 
-// Network first (so updates show up), falling back to the cache when offline.
+// Network first (so updates show up), falling back to the cache when offline or when the network is too slow to wait for.
+var WAIT = 3000;
 self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   // reminder.ics?d=<calendar text>: serve it as a real calendar file so iPhone Safari offers "Add to Calendar".
@@ -84,15 +85,18 @@ self.addEventListener('fetch', function (e) {
     } }));
     return;
   }
-  e.respondWith(
-    fetch(e.request).then(function (res) {
-      if (res.ok) {   // never keep an error page (404, 500) as the offline copy
-        var copy = res.clone();
-        caches.open(VERSION).then(function (c) { c.put(e.request, copy); });
-      }
-      return res;
-    }).catch(function () {
-      return caches.match(e.request, { ignoreSearch: true }).then(function (r) { return r || caches.match('index.html'); });
-    })
-  );
+  // no-cache: ask the server every time, so a phone never mixes an old file with a new one
+  var net = fetch(e.request, { cache: 'no-cache' }).then(function (res) {
+    if (res.ok) {   // never keep an error page (404, 500) as the offline copy
+      var copy = res.clone();
+      caches.open(VERSION).then(function (c) { c.put(e.request, copy); });
+    }
+    return res.status < 500 ? res : saved().then(function (r) { return r || res; });   // the server is having a bad moment
+  });
+  function saved() { return caches.match(e.request, { ignoreSearch: true }).then(function (r) { return r || (e.request.mode === 'navigate' ? caches.match('index.html') : undefined); }); }
+  var slow = new Promise(function (go) { setTimeout(go, WAIT); }).then(saved).then(function (r) { return r || net; });
+  e.respondWith(Promise.race([net, slow]).catch(function () {
+    return saved().then(function (r) { return r || Response.error(); });
+  }));
+  e.waitUntil(net.catch(function () {}));
 });
