@@ -7,12 +7,16 @@
 //   POST /parse        "Smart add" for Daily Joy: turns one sentence into tasks (optional)
 //   POST /shop         "Smart add" for Basket Joy, the shopping list app: turns one sentence into things to buy
 //   POST /hear         turns a short recording into words, and works out by itself if it is Arabic or English
+//   POST /photo        "Find a photo" for Basket Joy: searches the web for pictures of an item (optional)
+//   POST /basket/send  Daily Joy leaves things to buy for Basket Joy, under the code Basket Joy made
+//   POST /basket/take  Basket Joy picks them up
 //   every minute (cron) it sends an empty "ping" to the phone when a reminder is due
 //
 // Needs: a KV namespace bound as DJ, a secret VAPID_JWK (made by make-keys.html),
 // a variable VAPID_SUBJECT (mailto:your-email), and a cron trigger "* * * * *".
 // Optional, for Smart add: either an AI binding named AI (Cloudflare's own AI, no outside account),
 // or a secret ANTHROPIC_API_KEY for Claude (and, if you like, a variable SMART_MODEL).
+// Optional, for Find a photo: a secret SERPAPI_KEY from serpapi.com.
 // Both apps share this one setup. With neither, /parse and /shop answer "not set up" and the app quietly uses its built-in parser.
 
 const CORS = {
@@ -36,6 +40,9 @@ export default {
     if (url.pathname === '/parse') return parseTasks(body, env, request);
     if (url.pathname === '/shop') return parseShopping(body, env, request);
     if (url.pathname === '/hear') return hear(body, env, request);
+    if (url.pathname === '/photo') return findPhotos(body, env, request);
+    if (url.pathname === '/basket/send') return basketSend(body, env, request);
+    if (url.pathname === '/basket/take') return basketTake(body, env);
     if (url.pathname === '/sync') return sync(body, env);
     if (url.pathname === '/due') return due(body, env);
     if (url.pathname === '/unsubscribe') return unsubscribe(body, env);
@@ -140,12 +147,12 @@ const SMART_RULES = [
 
 // Daily allowance per phone (its private code), or per network address when there is no code.
 // Returns null when today's is used up, else a function that gives this turn back (for when the AI fails).
-async function takeTurn(body, env, request) {
+async function takeTurn(body, env, request, kind, limit) {
   const who = goodCode(body.code) ? String(body.code) : 'ip-' + (request.headers.get('CF-Connecting-IP') || 'unknown');
   const day = new Date().toISOString().slice(0, 10);
-  const rlKey = 'rl:' + who + ':' + day;
+  const rlKey = 'rl:' + (kind ? kind + ':' : '') + who + ':' + day;
   const used = parseInt(await env.DJ.get(rlKey), 10) || 0;
-  if (used >= SMART_DAILY_LIMIT) return null;
+  if (used >= (limit || SMART_DAILY_LIMIT)) return null;
   await env.DJ.put(rlKey, String(used + 1), { expirationTtl: 2 * 86400 });
   return async function () {
     try { await env.DJ.put(rlKey, String(used), { expirationTtl: 2 * 86400 }); } catch (e) {}
@@ -463,6 +470,50 @@ async function hear(body, env, request) {
   }
 }
 
+// ---------- Find a photo: an item's name in, a few small pictures out ----------
+// SerpApi runs the image search. The pictures are fetched here and sent as data, so the app can save the chosen one. Nothing is kept.
+const PHOTO_DAILY_LIMIT = 40;
+const MAX_PICTURE = 300000;
+const PICTURE_HOSTS = /^(serpapi\.com|[a-z0-9-]+\.gstatic\.com|imgs\.search\.brave\.com)$/;
+async function findPhotos(body, env, request) {
+  if (!env.SERPAPI_KEY) return reply({ error: 'not_set_up' }, 503);
+  const q = String(body.q || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!q) return reply({ error: 'No text' }, 400);
+  const giveBack = await takeTurn(body, env, request, 'photo', PHOTO_DAILY_LIMIT);
+  if (!giveBack) return reply({ error: 'limit' }, 429);
+  try {
+    const ask = new URLSearchParams({ engine: env.PHOTO_ENGINE || 'google_images', q: q, safe: 'active', api_key: env.SERPAPI_KEY });
+    if (!env.PHOTO_ENGINE) { ask.set('gl', 'eg'); ask.set('hl', /[\u0600-\u06FF]/.test(q) ? 'ar' : 'en'); }
+    const res = await fetch('https://serpapi.com/search.json?' + ask, { signal: AbortSignal.timeout(15000) });
+    const data = await res.json();
+    if (res.status === 429) { await giveBack(); return /run out/i.test(String(data.error)) ? reply({ error: 'month_used_up' }, 402) : reply({ error: 'limit' }, 429); }
+    if (!res.ok) throw new Error('search ' + res.status);
+    const hits = (Array.isArray(data.images_results) ? data.images_results : []).slice(0, 9);
+    const photos = (await Promise.all(hits.map(smallPicture))).filter(Boolean).slice(0, 6);
+    return reply({ photos: photos });
+  } catch (e) {
+    await giveBack();
+    return reply({ error: 'search_failed' }, 502);
+  }
+}
+async function smallPicture(hit) {
+  try {
+    const thumb = typeof hit.thumbnail === 'string' ? hit.thumbnail : (hit.thumbnail && hit.thumbnail.src) || '';
+    const title = String(hit.title || '').slice(0, 80);
+    if (/^data:image\/(jpeg|png|webp);base64,/.test(thumb)) return thumb.length < MAX_PICTURE * 1.4 ? { src: thumb, title: title } : null;
+    const url = new URL(thumb);
+    if (url.protocol !== 'https:' || !PICTURE_HOSTS.test(url.hostname)) return null;
+    const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+    const type = (res.headers.get('content-type') || '').split(';')[0].trim();
+    if (!res.ok || !/^image\/(jpeg|png|webp)$/.test(type)) return null;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (!bytes.length || bytes.length > MAX_PICTURE) return null;
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    return { src: 'data:' + type + ';base64,' + btoa(text), title: title };
+  } catch (e) { return null; }
+}
+
 // Claude when its key is set (best quality); otherwise Cloudflare's own AI, which needs no outside account.
 // options: a model, max_tokens and reasoning_effort for Cloudflare's AI, when the usual ones don't fit.
 function askAI(env, question, rules, schema, options) {
@@ -631,6 +682,40 @@ function publicKey(env) {
   out.set(b64uToBytes(j.x), 1);
   out.set(b64uToBytes(j.y), 33);
   return b64u(out);
+}
+
+
+// ---------- From Daily Joy to Basket Joy ----------
+// The two apps can't see each other on a phone, so the things to buy wait here until Basket Joy confirms that it has them, 30 days at most.
+// Whoever knows the pairing code can read and add, so it is long and random, and made on the phone.
+const BASKET_DAILY_LIMIT = 60;
+const BASKET_FULL = 100;
+function pairKey(code) { return typeof code === 'string' && /^[a-z0-9]{20}$/.test(code) ? 'basket:' + code : ''; }
+function goodId(id) { return typeof id === 'string' && /^[A-Za-z0-9_-]{8,40}$/.test(id); }
+async function basketSend(body, env, request) {
+  const key = pairKey(body.to);
+  const items = (Array.isArray(body.items) ? body.items : []).filter(function (t) { return typeof t === 'string'; }).slice(0, 50)
+    .map(function (t) { return t.replace(/\s+/g, ' ').trim().slice(0, 120); }).filter(Boolean);
+  if (!key || !goodId(body.id) || !items.length) return reply({ error: 'Bad request' }, 400);
+  const waiting = (await env.DJ.get(key, 'json')) || [];
+  if (waiting.some(function (b) { return b.id === body.id; })) return reply({ ok: true });
+  if (waiting.reduce(function (n, b) { return n + b.items.length; }, 0) + items.length > BASKET_FULL) return reply({ error: 'full' }, 507);
+  if (!await takeTurn({ code: body.to }, env, request, 'basket', BASKET_DAILY_LIMIT)) return reply({ error: 'limit' }, 429);
+  waiting.push({ id: body.id, items: items });
+  await env.DJ.put(key, JSON.stringify(waiting), { expirationTtl: 30 * 86400 });
+  return reply({ ok: true });
+}
+// got: the ids that are safely on the phone. Those are deleted, the rest is given.
+async function basketTake(body, env) {
+  const key = pairKey(body.code);
+  if (!key) return reply({ error: 'Bad request' }, 400);
+  const got = (Array.isArray(body.got) ? body.got : []).slice(0, 50), waiting = (await env.DJ.get(key, 'json')) || [];
+  const left = waiting.filter(function (b) { return got.indexOf(b.id) < 0; });
+  if (left.length < waiting.length) {
+    if (left.length) await env.DJ.put(key, JSON.stringify(left), { expirationTtl: 30 * 86400 });
+    else await env.DJ.delete(key);
+  }
+  return reply({ batches: left });
 }
 
 // ---------- Helpers ----------
