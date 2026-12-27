@@ -368,9 +368,10 @@
     var sDone = shown.filter(function (t) { return t.Done; }).sort(function (a, b) { return a.Created - b.Created; });
     $('nAll').textContent = shown.length; $('nTodo').textContent = sTodo.length; $('nDone').textContent = sDone.length;
     document.querySelectorAll('.filters button').forEach(function (b) {
-      var on = b.dataset.f === filter; b.classList.toggle('on', on); b.setAttribute('aria-selected', on);
+      var on = b.dataset.f === filter && !(b.dataset.f === 'all' && catFilter); b.classList.toggle('on', on); b.setAttribute('aria-selected', on);
     });
 
+    $('filterRow').hidden = !total;
     renderCats(dayTasks);
 
     // list
@@ -463,10 +464,11 @@
     var box = $('cats');
     if (used.length < 2 && !catFilter) { box.hidden = true; box.innerHTML = ''; return; }
     box.hidden = false;
-    var html = '<button type="button" class="pill' + (!catFilter ? ' on' : '') + '" data-c="">🗂️ All</button>';
+    var html = '';
     used.forEach(function (c) {
-      html += '<button type="button" class="pill' + (catFilter === c.key ? ' on' : '') + '" data-c="' + c.key + '" style="--pc:' + c.color + '">' +
-        c.emoji + ' ' + c.name + ' <span class="c">' + (counts[c.key] || 0) + '</span></button>';
+      var on = catFilter === c.key, n = counts[c.key] || 0;   // only the picked one spells out its name
+      html += '<button type="button" class="pill' + (on ? ' on' : '') + '" data-c="' + c.key + '" style="--pc:' + c.color + '" aria-pressed="' + on + '" aria-label="' + c.name + ', ' + plural(n, 'task') + '">' +
+        c.emoji + (on ? ' ' + c.name : '') + ' <span class="c">' + n + '</span></button>';
     });
     box.innerHTML = html;
   }
@@ -741,7 +743,7 @@
     if (filter === 'done') filter = 'all';
     if (catFilter) catFilter = null;
     render();
-    sparkle(typed ? document.querySelector('.add-btn') : $('fabMic'), 14);
+    sparkle(typed ? document.querySelector('.add-btn') : micEl(), 14);
     var msg;
     if (added.length === 1) {
       var a = added[0];
@@ -902,7 +904,7 @@
         if (filter === 'done') filter = 'all';
         if (catFilter) catFilter = null;
         closeSheet(); render();
-        sparkle(typed ? document.querySelector('.add-btn') : $('fabMic'), 14);
+        sparkle(typed ? document.querySelector('.add-btn') : micEl(), 14);
         var msg = added.length === 0 ? '' : added.length === 1 ? 'Added ' + added[0] + '.' : 'Added ' + added.length + ' tasks: ' + added.join(', ') + '.';
         if (updated.length) msg += (msg ? ' ' : '') + 'Updated ' + updated.join(', ') + '.';
         if (removed.length) msg += (msg ? ' ' : '') + 'Deleted ' + removed.join(', ') + '.';
@@ -921,10 +923,10 @@
     sheetClose = function () { if (!saved && typed) { var inp = $('newTitle'); if (!inp.value) inp.value = text; } };   // cancelled: put the typed sentence back
     openSheet(paint(), wire);
   }
+  function micEl() { return $($('stickyAdd').classList.contains('show') ? 'stickyMic' : 'topMic'); }   // the one you can see
   function setMic(on) {
-    // Both mic buttons (the add-box one and the floating one) show the same state.
-    [$('fabMic')].forEach(function (b) {
-      if (!b) return;
+    // Both mic buttons (in the add box and in the bottom add bar) show the same state.
+    [$('topMic'), $('stickyMic')].forEach(function (b) {
       b.classList.toggle('listening', on);
       b.setAttribute('aria-label', on ? 'Cancel listening' : 'Add by voice');
       if (!b.dataset.icon) b.dataset.icon = b.innerHTML;   // the mic drawing from index.html
@@ -1565,7 +1567,17 @@
   // ---------- Bottom sheets ----------
   var sheetClose = null;
   var sheetHideTimer = null;
-  function openSheet(html, mount) {
+  // `tab` (upcoming, someday, joy): the sheet sits above the bottom bar, which stays usable
+  function markTab(tab) {
+    $('tabs').querySelectorAll('button').forEach(function (b) {
+      var on = b.dataset.tab === (tab || 'today');
+      b.classList.toggle('on', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+  }
+  function openSheet(html, mount, tab) {
+    if (tab) document.body.dataset.tab = tab; else delete document.body.dataset.tab;
+    markTab(tab);
     var s = $('sheet'), b = $('backdrop');
     clearTimeout(sheetHideTimer);   // a sheet closed just before must not hide this one when its timer fires
     s.innerHTML = '<div class="grab"></div>' + html;
@@ -1578,10 +1590,10 @@
   function closeSheet() {
     var s = $('sheet'), b = $('backdrop');
     if (s.hidden) return;
-    s.classList.remove('show'); b.classList.remove('show');
+    s.classList.remove('show'); b.classList.remove('show'); markTab('');
     if (document.activeElement && s.contains(document.activeElement)) document.activeElement.blur();
     clearTimeout(sheetHideTimer);
-    sheetHideTimer = setTimeout(function () { s.hidden = true; b.hidden = true; s.innerHTML = ''; }, 300);
+    sheetHideTimer = setTimeout(function () { s.hidden = true; b.hidden = true; s.innerHTML = ''; delete document.body.dataset.tab; }, 300);
     if (sheetClose) { var f = sheetClose; sheetClose = null; f(); }
   }
 
@@ -1663,10 +1675,10 @@
   // First-run welcome: asks for a name, then a short tour. Shown once; "Welcome tour" in Options shows it again.
   var WELCOMED = 'dailyjoy.welcomed';
   var TOUR = [
-    ['✨', 'Add tasks in seconds', 'Type in the box, or tap 🎤 and say it. Try <i>“Gym at 6pm tomorrow”</i>. Dates and times are understood, and one sentence can hold several tasks: <i>“gym and call mom”</i>.'],
+    ['✨', 'Add tasks in seconds', 'Tap the box and type, or tap 🎤 and say it. Try <i>“Gym at 6pm tomorrow”</i>. Dates and times are understood, and one sentence can hold several tasks: <i>“gym and call mom”</i>.'],
     ['👆', 'Swipe and tap', 'Swipe a task <b>left</b> to finish it ✅ and <b>right</b> to pin it to the top 📌 (swipe right again to unpin). Tap a task to change its time, notes, repeat or category.'],
     ['⏰', 'Reminders', 'Give a task a time and Daily Joy rings when it’s due. Turn on <b>Alerts when closed</b> in ••• Options so reminders still arrive with the app closed. <b>🔔 Keep reminding</b> (needs a time) repeats the alert until you finish.'],
-    ['🧭', 'Explore the rest', 'Tap <b>•••</b> for Settings: themes, reminders, weekly recap, backups and voice language. You can see this tour again from Settings.']
+    ['🧭', 'Explore the rest', 'The bar at the bottom opens <b>Coming up</b>, <b>Someday</b> and <b>Your Joy</b>. Tap <b>•••</b> for themes, text size, reminders, weekly recap and backups.']
   ];
   // Can the tour turn on "Alerts when closed" right now? (installed app, server set up, not already on, not refused)
   function canAskPush() {
@@ -2026,8 +2038,7 @@
       '<button type="button" class="btn primary cal-btn" id="sdAdd">Add to Someday</button>' +
       chips +
       (groups || '<p class="muted sd-empty">Nothing here yet. Add something you’d love to do one day.</p>') +
-      doneHtml +
-      '<div class="sheet-actions"><button type="button" class="btn soft" id="sdBack">‹ Settings</button></div>';
+      doneHtml;
     openSheet(html, function (s) {
       if (keep) { $('sdTitle').value = keep.t; $('sdMonth').value = keep.m; }
       $('sdCat').value = keep ? keep.c : sdDraft.Category;
@@ -2041,7 +2052,6 @@
       }
       $('sdAdd').onclick = add;
       $('sdTitle').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); add(); } };
-      $('sdBack').onclick = menuSheet;
       s.querySelectorAll('.sd-chips button').forEach(function (b) {
         b.onclick = function () { sdChip = b.dataset.c; somedaySheet('', true); };
       });
@@ -2061,7 +2071,7 @@
         g.addEventListener('pointerdown', function (e) { sdDrag(g, e); });
       });
       if (prevTop) s.scrollTop = prevTop;
-    });
+    }, 'someday');
   }
 
   // Drag the grip up or down to move an idea within its category (only ideas without a "maybe by" month).
@@ -2256,20 +2266,16 @@
   // One menu row: [id, emoji, label, small text on the right]
   function mi(a) {
     switch (a) {
-      case 'palette': return [a, '🎨', 'Themes', paletteObj().n + ' · ' + (savedTheme() === 'dark' ? 'Dark' : savedTheme() === 'light' ? 'Light' : 'Auto')];
-      case 'someday': return [a, '💭', 'Someday', someday.length ? someday.length + (someday.length === 1 ? ' idea' : ' ideas') : 'For one day'];
-      case 'upcoming': var upN = upcomingList().length; return [a, '🗓️', 'Coming up', upN ? upN + (upN === 1 ? ' task' : ' tasks') : 'Nothing yet'];
+      case 'palette': return [a, '🎨', 'Themes and text size', paletteObj().n + ' · ' + (savedTheme() === 'dark' ? 'Dark' : savedTheme() === 'light' ? 'Light' : 'Auto')];
       case 'search': return [a, '🔍', 'Search', 'Tasks, notes, ideas'];
-      case 'today': return [a, '☀️', 'Jump to today', ''];
       case 'move': return [a, '➡️', 'Move unfinished to tomorrow', ''];
       case 'trash': return [a, '♻️', 'Recently removed', trashCount() ? trashCount() + (trashCount() === 1 ? ' task' : ' tasks') : 'Get tasks back'];
       case 'recap': return [a, '📊', 'Weekly recap', 'See your week'];
-      case 'monthly': return [a, '🗓️', 'Monthly recap', 'Your month, as a picture'];
-      case 'joy': return [a, '🌟', 'Your Joy', 'Level ' + levelOf(game.xp) + ' · ' + Object.keys(game.badges).length + ' badges'];
+      case 'monthly': return [a, '🗓️', 'Monthly recap', 'As a picture'];
       case 'smart': return [a, '✨', 'Smart add (AI)', smartOn() ? 'On' : 'Off'];
       case 'reminders': return [a, '🔔', 'Reminders', 'Alarm ' + (alarmOn ? 'on' : 'off') + ' · Alerts ' + (pushOn ? 'on' : 'off')];
       case 'backup': return [a, '📦', 'Backup', 'Export · Import'];
-      case 'more': return [a, '⚙️', 'More settings', 'Name, voice, weekend, tour'];
+      case 'more': return [a, '⚙️', 'More settings', 'Name, voice, tour'];
       case 'alarm': return [a, alarmOn ? '🔔' : '🔕', 'In-app alarm', alarmOn ? 'On' : 'Off'];
       case 'push': return [a, pushOn ? '🔔' : '🔕', 'Alerts when closed', pushOn ? 'On' : 'Off'];
       case 'brief': return [a, '☀️', 'Morning briefing', lsGet(BRIEF) ? timeDisp(lsGet(BRIEF)) : 'Off'];
@@ -2281,7 +2287,7 @@
       case 'lang': return [a, '🎙️', 'Voice language', langName()];
       case 'weekend': return [a, '🎉', 'Weekend days', weekendName()];
       case 'tour': return [a, '🧭', 'Welcome tour', 'See the basics'];
-      case 'update': return [a, '🔄', 'Check for updates', 'Get the latest version'];
+      case 'update': return [a, '🔄', 'Check for updates', 'Get the latest'];
     }
     return [a, '', a, ''];
   }
@@ -2392,7 +2398,6 @@
       });
       if (list.length > shown.length) html += '<p class="muted">…and ' + (list.length - shown.length) + ' more further ahead.</p>';
     }
-    html += '<div class="sheet-actions"><button type="button" class="btn soft" id="upBack">‹ Settings</button></div>';
     openSheet(html, function (s) {
       s.querySelectorAll('.late-day').forEach(function (b) {
         b.onclick = function () { var d = b.dataset.d; closeSheet(); setView(parseKey(d)); };
@@ -2400,15 +2405,14 @@
       s.querySelectorAll('.sr-row').forEach(function (b) {
         b.onclick = function () { editSheet(b.dataset.id); };
       });
-      $('upBack').onclick = menuSheet;
-    });
+    }, 'upcoming');
   }
 
   function menuSheet() {
     var html = '<h2>⚙️ Settings</h2><div class="opts">' +
       optSection('Appearance', ['palette']) +
-      optSection('Quick actions', ['upcoming', 'search', 'today', 'move', 'trash', 'someday']) +
-      optSection('Your progress', ['recap', 'monthly', 'joy']) +
+      optSection('Tasks', ['search', 'move', 'trash']) +
+      optSection('Your progress', ['recap', 'monthly']) +
       optSection('Preferences', ['smart', 'reminders', 'update', 'more']) +
       optSection('Backup &amp; move to another phone', ['export', 'import']) +
       '</div><p class="muted">Smart add sends only the sentence you typed or said to the Daily Joy server, which turns it into tasks. Turn it off to use the built-in parser only.</p>';
@@ -2418,10 +2422,8 @@
   function runAct(a) {
     // rows that open another sheet swap it in place
     if (a === 'palette') { paletteSheet(); return; }
-    if (a === 'someday') { somedaySheet(); return; }
     if (a === 'trash') { trashSheet(); return; }
     if (a === 'search') { searchSheet(); return; }
-    if (a === 'upcoming') { upcomingSheet(); return; }
     if (a === 'reminders') { groupSheet('🔔 Reminders', '', ['alarm', 'push', 'brief', 'wrap', 'testsound']); return; }
     if (a === 'backup') { groupSheet('📦 Backup', 'Your tasks are saved on this device only. Use Export and Import to move them to another phone or to the Daily Joy PC app (its file is <b>%APPDATA%\\DailyTasks\\tasks.json</b>).', ['export', 'import']); return; }
     if (a === 'more') { groupSheet('⚙️ More settings', '', ['name', 'lang', 'weekend', 'tour']); return; }
@@ -2446,8 +2448,7 @@
       say((webMode ? 'web audio' : (navigator.audioSession ? 'player (no WebAudio)' : 'player, no audioSession')) + ' · if silent, turn the volume up 🔊'); closeSheet(); return; }
     closeSheet();
     setTimeout(function () {
-      if (a === 'today') setView(today());
-      else if (a === 'move') moveUnfinished();
+      if (a === 'move') moveUnfinished();
       else if (a === 'alarm') {
         alarmOn = !alarmOn;
         try { localStorage.setItem(ALARM, alarmOn ? '1' : '0'); } catch (e) {}
@@ -2463,7 +2464,6 @@
       else if (a === 'brief' || a === 'wrap') timeSheet(a);
       else if (a === 'recap') recapSheet();
       else if (a === 'monthly') monthSheet();
-      else if (a === 'joy') joySheet();
       else if (a === 'smart') {
         lsSet(SMART, smartOn() ? '0' : '1'); smartDown = false;
         say(smartOn() ? 'Smart add on ✨ (AI understands whole sentences)' : 'Smart add off · using the built-in parser');
@@ -2504,47 +2504,60 @@
     var tk = key(today()), tmk = key(addDays(today(), 1));
     var html = '<h2>Edit task</h2>' +
       '<input class="field" id="eTitle" maxlength="200" value="' + esc(t.Title) + '" aria-label="Title">' +
-      '<h3>When</h3><div class="seg" id="eWhen">' +
-        '<button type="button" data-v="' + tk + '">☀️ Today</button>' +
+      '<h3>When</h3><div class="day-step"><button type="button" id="ePrev" aria-label="Previous day">‹</button>' +
+        '<div class="seg" id="eWhen"><button type="button" data-v="' + tk + '">☀️ Today</button>' +
         '<button type="button" data-v="' + tmk + '">🌅 Tomorrow</button></div>' +
-      '<div class="seg step" id="eStep" style="margin-top:8px">' +
-        '<button type="button" id="ePrev">‹ Previous day</button>' +
-        '<button type="button" id="eNext">Next day ›</button></div>' +
+        '<button type="button" id="eNext" aria-label="Next day">›</button></div>' +
       '<div class="row" style="margin-top:8px"><input class="field" type="date" id="eDate" aria-label="Date">' +
         '<input class="field" type="time" id="eTime" aria-label="Time"></div>' +
       '<div class="row" style="margin-top:6px"><span class="muted" id="eTimeTxt"></span>' +
         '<button type="button" class="btn ghost small" id="eNoTime" style="flex:0 0 auto">No time</button></div>' +
-      '<button type="button" class="btn soft cal-btn" id="eCal">📅 Add alert to iPhone Calendar</button>' +
+      '<h3>Category</h3><div class="seg cat-grid" id="eCat">' +
+        CATS.map(function (c) { return '<button type="button" data-v="' + c.key + '" style="--sc:' + c.color + '"><span>' + c.emoji + '</span>' + c.name + '</button>'; }).join('') + '</div>' +
+      '<details class="more" id="eMore"><summary><span><b>More options</b><small id="eMoreTxt"></small></span></summary>' +
+      '<h3>Priority</h3><div class="seg" id="ePrio">' +
+        PRIOS.map(function (p, i) { return '<button type="button" data-v="' + i + '" style="--sc:' + p.color + '">' + p.emoji + ' ' + p.name + '</button>'; }).join('') + '</div>' +
       '<h3>🔁 Repeat</h3><div class="seg wrap" id="eRep">' +
         '<button type="button" data-v="">Never</button>' +
         REPEAT_KEYS.map(function (k) { return '<button type="button" data-v="' + k + '">' + REPEAT[k].name + '</button>'; }).join('') + '</div>' +
       (t.Series ? '<p class="muted" id="eRepNote">Changes to the title, time, priority or category also apply to the next ones. Moving the date only moves this one.</p>' : '') +
-      '<h3>Priority</h3><div class="seg" id="ePrio">' +
-        PRIOS.map(function (p, i) { return '<button type="button" data-v="' + i + '" style="--sc:' + p.color + '">' + p.emoji + ' ' + p.name + '</button>'; }).join('') + '</div>' +
-      '<h3>Extras</h3><div class="seg" id="eFlags">' +
-        '<button type="button" data-v="Top">📌 Top 3 today</button>' +
-        '<button type="button" data-v="Nag">🔔 Keep reminding</button></div>' +
-      '<p class="muted" id="eFlagNote"></p>' +
-      '<h3>Category</h3><div class="seg" id="eCat">' +
-        CATS.map(function (c) { return '<button type="button" data-v="' + c.key + '" style="--sc:' + c.color + '">' + c.emoji + ' ' + c.name + '</button>'; }).join('') + '</div>' +
       '<h3>☑️ Checklist</h3><div class="cl" id="eItems"></div>' +
       '<div class="row cl-add"><input class="field" id="eItemNew" maxlength="100" placeholder="Add a step…" enterkeyhint="done" aria-label="New checklist step">' +
         '<button type="button" class="btn soft small" id="eItemAdd" style="flex:0 0 auto">Add</button></div>' +
       '<h3>Notes</h3><textarea class="field" id="eNotes" placeholder="Anything to remember?">' + esc(t.Notes) + '</textarea>' +
+      '<h3>Extras</h3><div class="seg" id="eFlags">' +
+        '<button type="button" data-v="Top">📌 Top 3 today</button>' +
+        '<button type="button" data-v="Nag">🔔 Keep reminding</button></div>' +
+      '<p class="muted" id="eFlagNote"></p>' +
+      '<button type="button" class="btn soft cal-btn" id="eCal">📅 Add alert to iPhone Calendar</button>' +
       '<div class="seg wrap" style="margin-top:12px">' +
         (t.Done ? '' : '<button type="button" id="eFocus">🍅 Focus timer</button>') +
         (t.Series ? '<button type="button" id="eHabit">📅 Habit view</button>' : '') + '</div>' +
       (t.Done ? '' : '<button type="button" class="btn soft cal-btn" id="eSomeday">💭 Move to Someday</button>') +
+      '</details>' +
       '<div class="sheet-actions"><button type="button" class="btn danger" id="eDel" aria-label="Delete">🗑️</button>' +
         '<button type="button" class="btn soft" id="eCancel">Cancel</button>' +
         '<button type="button" class="btn primary" id="eSave">Save</button></div>';
     openSheet(html, function (s) {
+      // The closed "More options" row says what is already set inside it
+      function moreText() {
+        var a = [];
+        if (d.Priority !== 1) a.push(PRIOS[d.Priority].emoji + ' ' + PRIOS[d.Priority].name);
+        if (d.Repeat) a.push('🔁 ' + REPEAT[d.Repeat].name);
+        if (d.Items.length) a.push('☑️ ' + d.Items.filter(function (x) { return x.D; }).length + '/' + d.Items.length);
+        if ($('eNotes').value.trim()) a.push('📝 Notes');
+        if (d.Top) a.push('📌 Top 3');
+        if (d.Nag && d.Time) a.push('🔔 Reminding');
+        $('eMoreTxt').textContent = a.length ? a.join(' · ') : 'Priority, repeat, checklist, notes';
+      }
+      $('eNotes').oninput = moreText;
       function sync() {
         s.querySelectorAll('#eWhen button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === d.Date); });
         s.querySelectorAll('#ePrio button').forEach(function (b) { b.classList.toggle('on', +b.dataset.v === d.Priority); });
         s.querySelectorAll('#eCat button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === d.Category); });
         s.querySelectorAll('#eRep button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === d.Repeat); });
         s.querySelectorAll('#eFlags button').forEach(function (b) { b.classList.toggle('on', !!d[b.dataset.v]); });
+        moreText();
         $('eDate').value = d.Date; $('eTime').value = d.Time;
         $('eTimeTxt').textContent = d.Time ? '🕒 ' + timeDisp(d.Time) + ' · ' + friendly(parseKey(d.Date)) : 'No time set · ' + friendly(parseKey(d.Date));
         $('eNoTime').hidden = !d.Time;
@@ -2580,6 +2593,7 @@
           r.querySelector('.cl-x').onclick = function () { d.Items.splice(i, 1); drawItems(); };
         });
         $('eItemNew').disabled = $('eItemAdd').disabled = d.Items.length >= 30;
+        moreText();
       }
       function addItem() {
         var v = $('eItemNew').value.trim();
@@ -3136,8 +3150,7 @@
         var on = !!game.badges[x.id];
         return '<div class="bdg' + (on ? '' : ' lock') + '"><span class="be">' + x.e + '</span><span><b>' + esc(x.n) + '</b><small>' + esc(x.d) + '</small></span></div>';
       }).join('') + '</div>' +
-      '<h3>How it works</h3><p class="muted">Every finished task earns XP: 5 for low, 10 for normal and 15 for high priority. A perfect day (everything done) adds a 25 XP bonus. Your level, badges and theme travel with your Backup export.</p>' +
-      '<div class="sheet-actions"><button type="button" class="btn primary" id="joyOk">Done</button></div>';
+      '<h3>How it works</h3><p class="muted">Every finished task earns XP: 5 for low, 10 for normal and 15 for high priority. A perfect day (everything done) adds a 25 XP bonus. Your level, badges and theme travel with your Backup export.</p>';
     openSheet(html, function (s) {
       function mark() { s.querySelectorAll('#joyPick button').forEach(function (x) { x.classList.toggle('on', x.dataset.v === palChoice()); }); }
       s.querySelectorAll('#joyPick button').forEach(function (x) {
@@ -3147,27 +3160,37 @@
           renderPal(+$('palBtn').dataset.total || 0, +$('palBtn').dataset.done || 0); palHop();
         };
       });
-      $('joyOk').onclick = closeSheet;
       mark();
-    });
+    }, 'joy');
+  }
+  // Text size: '' normal, 'l' large, 'xl' extra large. The styles multiply every text size by --fs.
+  var TEXTSIZE = 'dailyjoy.textSize';
+  function applyTextSize() {
+    var v = lsGet(TEXTSIZE);
+    if (v === 'l' || v === 'xl') document.documentElement.dataset.text = v; else document.documentElement.removeAttribute('data-text');
   }
   // Themes sheet: tap a swatch to try it on the spot.
   function newThemePending() { return PALETTES.some(function (p) { return p.isNew; }) && !lsGet(PALSEEN); }
   // Dot on the ••• button while a New theme is waiting to be tried
   function markNewTheme() { var b = $('menuBtn'); if (b) b.classList.toggle('has-new', newThemePending()); }
   function paletteSheet() {
-    var html = '<h2>🎨 Themes</h2><p class="muted">Pick the colours of your Daily Joy. Each one has a light and a dark look. Choose which below.</p><div class="pal-grid" id="palGrid">' +
+    var html = '<h2>🎨 Themes</h2><p class="muted">Each colour has a light and a dark look.</p><div class="pal-grid" id="palGrid">' +
       PALETTES.map(function (p) {
         var g = p.a;
         return '<button type="button" class="pal-sw" data-v="' + p.id + '" aria-label="' + p.n + ' theme"><span class="pal-dot" style="background:linear-gradient(140deg,' + g[0] + ',' + g[1] + ')">' + p.e + '</span><b>' + p.n + '</b>' + (p.isNew && !lsGet(PALSEEN) ? '<span class="pal-new">New</span>' : '') + '</button>';
       }).join('') + '</div>' +
       '<div class="mode-row" id="modeRow"><button type="button" class="chip" data-m="light">☀️ Light</button><button type="button" class="chip" data-m="dark">🌙 Dark</button><button type="button" class="chip" data-m="auto">🌗 Match phone</button></div>' +
+      '<h3>Text size</h3><div class="seg" id="textRow"><button type="button" data-v="">Normal</button><button type="button" data-v="l" style="font-size:17px">Large</button><button type="button" data-v="xl" style="font-size:19px">Extra large</button></div>' +
       '<div class="sheet-actions"><button type="button" class="btn primary" id="palOk">Done</button></div>';
     openSheet(html, function (s) {
       function mark() {
         var cur = palSaved(); s.querySelectorAll('.pal-sw').forEach(function (x) { x.classList.toggle('on', x.dataset.v === cur); });
         var mode = savedTheme() || 'auto'; s.querySelectorAll('#modeRow .chip').forEach(function (x) { x.classList.toggle('on', x.dataset.m === mode); });
+        s.querySelectorAll('#textRow button').forEach(function (x) { x.classList.toggle('on', x.dataset.v === lsGet(TEXTSIZE)); });
       }
+      s.querySelectorAll('#textRow button').forEach(function (x) {
+        x.onclick = function () { lsSet(TEXTSIZE, x.dataset.v); applyTextSize(); mark(); };
+      });
       s.querySelectorAll('#modeRow .chip').forEach(function (x) {
         x.onclick = function () {
           if (x.dataset.m === 'auto') { try { localStorage.removeItem(THEME); } catch (e) {} applyTheme(sysDark.matches ? 'dark' : 'light'); }
@@ -3747,7 +3770,25 @@
   })();
   // No pinch zoom (iPhone sends these gesture events for a pinch).
   ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (ev) { document.addEventListener(ev, function (e) { e.preventDefault(); }); });
-  $('fabMic').onclick = voiceAdd;
+  $('topMic').onclick = $('stickyMic').onclick = voiceAdd;
+  // The add box is one line until you tap it; then the day, category, repeat and time buttons appear.
+  // It folds again when you tap somewhere else, unless something is typed or picked.
+  (function () {
+    var box = $('addForm');
+    function idle() { return !$('newTitle').value.trim() && !newDay && !newTime && !newRepeat && newCat === 'general' && newPrio === 1; }
+    $('newTitle').addEventListener('focus', function () { box.classList.add('open'); });
+    document.addEventListener('click', function (e) {
+      if (!box.classList.contains('open') || (e.target.closest && e.target.closest('#addForm, #sheet, #backdrop')) || document.activeElement === $('newTitle')) return;
+      if (idle()) box.classList.remove('open');
+    });
+  })();
+  $('tabs').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    var t = b.dataset.tab, cur = document.body.dataset.tab || 'today';
+    if (t === 'today') { if (cur === 'today') { setView(today()); window.scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' }); } else closeSheet(); return; }
+    if (t === cur && !$('sheet').hidden) return;
+    if (t === 'upcoming') upcomingSheet(); else if (t === 'someday') somedaySheet(); else joySheet();
+  });
   $('catChip').onclick = function () { catSheet(newCat, function (v) { newCat = v; renderAddChips(); }); };
   $('repChip').onclick = function () { repeatSheet(newRepeat, function (v) { newRepeat = v; renderAddChips(); }); };
   $('prioChip').onclick = function () { prioSheet(newPrio, function (v) { newPrio = v; renderAddChips(); }); };
@@ -3886,10 +3927,13 @@
     else editSheet(card.dataset.id);
   });
   document.querySelector('.filters').addEventListener('click', function (e) {
-    var b = e.target.closest('button'); if (b) { filter = b.dataset.f; render(); }
+    var b = e.target.closest('button'); if (b) { filter = b.dataset.f; if (filter === 'all') catFilter = null; render(); }
   });
   $('cats').addEventListener('click', function (e) {
-    var b = e.target.closest('.pill'); if (b) { catFilter = b.dataset.c || null; render(); }
+    var b = e.target.closest('.pill'); if (b) { 
+      catFilter = catFilter === b.dataset.c ? null : b.dataset.c; render();   // tap again to see every category
+      var on = $('cats').querySelector('.on'); if (on) on.scrollIntoView({ inline: 'center', block: 'nearest' });
+    }
   });
   $('bannerBtn').onclick = lateSheet;
   $('themeBtn').onclick = function () { setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); };

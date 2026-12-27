@@ -28,11 +28,13 @@ A free to-do app and reminder that installs on your iPhone Home Screen. No App S
 - **Themes.** Seven colour themes (Candy, Ocean, Forest, Sunset, Lavender, Mono and Christmas), each with light and dark.
 - **Daily rhythm.** A morning briefing card (today's tasks, what is overdue, Someday ideas) and an evening wrap-up card (how the day went). Both open in the app at their time, or when you tap the notification, plus a weekly recap.
 - **Friendly start.** A welcome screen asks for your name, then a short tour shows the basics. You can replay it any time from the menu.
+- **Bottom bar.** Today, Coming up, Someday and Your Joy are one tap away.
+- **Text size.** Normal, Large or Extra large in Menu > Themes and text size.
 - **Search.** Find any task, note, Someday idea or Dreams done from Menu > Search.
-- **Coming up.** See all your future tasks in one list from Menu > Coming up.
+- **Coming up.** See all your future tasks in one list from **Coming up** in the bottom bar.
 - **Recently removed.** Deleted tasks are kept for 30 days. Bring them back from Menu > Recently removed, even if you missed the Undo button.
 - **Tidy list.** Finished tasks sit in a "Done" section you can fold away with one tap, and an add bar slides up at the bottom when you scroll down a long day.
-- **Quick day chips.** Tap **Tonight** (11:00 pm today), **Tomorrow** or **Weekend** above the add bar to pick the day in one tap. Tap **Weekend** again to step to the next weekend day (for a Thursday and Friday weekend: Thu 17, Fri 18, Thu 24, Fri 25 and so on). The chip shows the date it will use. Choose which days count as your weekend in Menu > Settings > More settings > Weekend days (Sat+Sun, Fri+Sat or Thu+Fri).
+- **Quick day chips.** Tap the add box and pick **Tonight** (11:00 pm today), **Tomorrow** or **Weekend** to pick the day in one tap. Tap **Weekend** again to step to the next weekend day (for a Thursday and Friday weekend: Thu 17, Fri 18, Thu 24, Fri 25 and so on). The chip shows the date it will use. Choose which days count as your weekend in Menu > Settings > More settings > Weekend days (Sat+Sun, Fri+Sat or Thu+Fri).
 - **Checklists.** Add small steps inside a task (passport, charger, clothes). The task shows a tiny "2/5" and the steps are saved in your backup.
 - **Focus timer.** Start a 15, 25 or 45 minute timer from a task. A chime rings at the end and you earn bonus XP. It keeps going if you close the app.
 - **Habit view.** For a repeating task, see a calendar of the last 8 weeks with every day you did it filled in, plus your streak.
@@ -68,7 +70,7 @@ A printable version of these steps is in [docs/Daily-Joy-iPhone-Install-Guide.pd
 
 | I want to... | Do this |
 |---|---|
-| Add a task | Type it, or tap the microphone and say it. Include a time or day in plain words. A floating microphone also sits at the bottom right, always in reach. Tap the microphone again to cancel. When you scroll down, an add bar appears at the bottom so you don't have to scroll back up. |
+| Add a task | Type it, or tap the microphone and say it. Include a time or day in plain words. Tap the microphone again to cancel. When you scroll down, an add bar with its own microphone appears at the bottom so you don't have to scroll back up. |
 | Hide finished tasks | Tap **Done · N** above them to fold or unfold the list. |
 | Finish a task | Swipe it left. |
 | Pin it to the top (Top 3) | Swipe it right. Swipe right again to unpin. |
@@ -78,27 +80,27 @@ A printable version of these steps is in [docs/Daily-Joy-iPhone-Install-Guide.pd
 | Catch up on tasks left from earlier days | Tap **Review** on the "unfinished tasks from earlier days" banner. Tap a day to open it, tap a task to bring just that one to today, or tap **Bring all to today**. |
 | Move everything unfinished to tomorrow | Menu > Move unfinished to tomorrow. |
 | Get back a deleted task | Menu > Recently removed. Tap a task to restore it, or **Restore all**. Kept for 30 days. To erase them for good, tap **Delete all forever** (it asks you to tap twice). |
-| See everything coming up | Menu > Coming up. Every unfinished task from today onward, grouped by day. Tap a day to open it, or a task to edit it. A repeating task is listed once, with its repeat. |
+| See everything coming up | Tap **Coming up** in the bottom bar. Every unfinished task from today onward, grouped by day. Tap a day to open it, or a task to edit it. A repeating task is listed once, with its repeat. |
 | Find a task, note or idea | Menu > Search. Type a few letters. |
 | See your week | Menu > Weekly recap. |
 | Replay the tour | Menu > Welcome tour. |
 | Check the alarm sound | Menu > Test alarm sound. |
-| Save an idea for one day | Say or type *"someday learn guitar"* (or *"one day visit Japan in March"*), or open Menu > Someday. |
-| Move a task to Someday | Tap the task, then **Move to Someday**. |
-| Change the colours | Menu > Themes. |
-| Pick the day fast | Tap **Tonight** (11:00 pm), **Tomorrow** or **Weekend** above the add bar, then type the task. Change your weekend days in Settings > More settings > Weekend days. |
-| Add steps to a task | Tap the task, then type a step under **Checklist** and tap **Add**. Tap the circle to tick a step off. |
-| Focus on one task | Tap the task, then **Focus timer**, pick the minutes and tap **Start**. |
-| See how a habit is going | Tap a repeating task, then **Habit view**. |
+| Save an idea for one day | Say or type *"someday learn guitar"* (or *"one day visit Japan in March"*), or tap **Someday** in the bottom bar. |
+| Move a task to Someday | Tap the task, then **More options** > **Move to Someday**. |
+| Change the colours or the text size | Menu > Themes and text size. |
+| Pick the day fast | Tap the add box, then **Tonight** (11:00 pm), **Tomorrow** or **Weekend**, then type the task. Change your weekend days in Settings > More settings > Weekend days. |
+| Add steps to a task | Tap the task, open **More options**, then type a step under **Checklist** and tap **Add**. Tap the circle to tick a step off. |
+| Focus on one task | Tap the task, then **More options** > **Focus timer**, pick the minutes and tap **Start**. |
+| See how a habit is going | Tap a repeating task, then **More options** > **Habit view**. |
 | See or share your month | Menu > **Monthly recap**. Use the arrows for other months and **Save / share picture** for an image. |
-| See your level and badges | Tap the level bar under your name, the day's progress ring, or Menu > Your Joy. |
+| See your level and badges | Tap the level bar under your name, the day's progress ring, or **Your Joy** in the bottom bar. |
 | Back up or move your tasks | Menu > **Export** (Copy backup code, Share a link, or Save a file). On the other phone: copy the code or link, then tap **Import from clipboard** at the bottom of the main screen (the button shows how many tasks it found). Or use Menu > **Import**, or just open the link. A preview lists the tasks, then tap Import. |
 
 ## Someday
 
 Someday holds the things you want to do *one day*. They never appear in your daily plan until you choose to plan them.
 
-- **Add an idea.** Open Menu > Someday and type it, or just say or type *"someday ..."* or *"one day ..."* anywhere you add tasks. Add *"by March"* or *"in June"* to give it a "maybe by" month. You can also pick the month from a dropdown.
+- **Add an idea.** Tap **Someday** in the bottom bar and type it, or just say or type *"someday ..."* or *"one day ..."* anywhere you add tasks. Add *"by March"* or *"in June"* to give it a "maybe by" month. You can also pick the month from a dropdown.
 - **Grouped by category.** Ideas sit in collapsible groups, with chips at the top to filter by category.
 - **Notes.** Tap an idea to rename it, change its category or priority, set the month, or add notes.
 - **Swipe.** Swipe right to plan it for a day (today or another). Swipe left to delete it (with Undo).
@@ -142,7 +144,7 @@ docs/                 install guide pictures and PDF
 
 - **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
 - **Import links from other tools:** `https://1811000.github.io/Daily-Joy/#import=<token>`, where `<token>` is the base64url (no padding) of the UTF-8 JSON array of tasks, for example `[{"Id":"ext-1","Title":"Dentist","Date":"2026-12-12","Time":"10:00"}]`. Fields: `Title` (required), `Date` (`YYYY-MM-DD`, default today), `Time` (`HH:MM`, 24h), `Category` (`general`, `work`, `home`, `health`, `shopping`, `learning` or `fun`), `Priority` (0 low, 1 normal, 2 high), `Notes`, `Done`, and `Id` (letters, digits, `-` and `_`, up to 64). A task whose `Id` is already on the phone is updated, not duplicated. The app's own links gzip the JSON first; the receiver spots the gzip header and accepts both. The app always asks before importing.
-- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26bs` to `dailyjoy-v26bt`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
+- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26bt` to `dailyjoy-v26bu`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
 - **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
 
 ---
