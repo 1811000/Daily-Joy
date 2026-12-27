@@ -139,7 +139,7 @@ sw.js                 service worker (offline, updates, push)
 manifest.webmanifest  install info
 icons/                app icons
 cal.html              calendar share helper
-push-server/          optional Cloudflare Worker for closed-app alerts and Smart add
+push-server/          optional Cloudflare Worker for closed-app alerts and Smart add (Smart add also serves Basket Joy)
 docs/                 install guide pictures and PDF
 ```
 
