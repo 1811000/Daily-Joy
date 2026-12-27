@@ -1593,9 +1593,39 @@
     s.classList.remove('show'); b.classList.remove('show'); markTab('');
     if (document.activeElement && s.contains(document.activeElement)) document.activeElement.blur();
     clearTimeout(sheetHideTimer);
-    sheetHideTimer = setTimeout(function () { s.hidden = true; b.hidden = true; s.innerHTML = ''; delete document.body.dataset.tab; }, 300);
+    sheetHideTimer = setTimeout(function () { s.hidden = true; b.hidden = true; s.innerHTML = ''; delete document.body.dataset.tab; document.documentElement.classList.remove('kb'); }, 300);
     if (sheetClose) { var f = sheetClose; sheetClose = null; f(); }
   }
+
+  // While a pop-up is open, the page behind it must not move. iPhones pass a swipe on to the page when the pop-up has
+  // nothing (more) to scroll, so such a swipe is stopped here; swipes that scroll the pop-up itself go through.
+  (function () {
+    var x0 = 0, y0 = 0;
+    document.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+    document.addEventListener('touchmove', function (e) {
+      if (($('sheet').hidden && $('alarm').hidden) || e.touches.length > 1 || !e.cancelable) return;
+      var dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
+      if (Math.abs(dx) > Math.abs(dy)) return;   // sideways: swiping an idea, sliding a row
+      for (var n = e.target; n && n.nodeType === 1 && n !== document.body; n = n.parentNode) {
+        if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY) &&
+            (dy < 0 ? n.scrollTop + n.clientHeight < n.scrollHeight - 1 : n.scrollTop > 0)) return;
+      }
+      e.preventDefault();
+    }, { passive: false });
+  })();
+  // Keep the pop-up above the keyboard, so its fields and buttons stay in reach while typing.
+  (function () {
+    var vv = window.visualViewport, root = document.documentElement; if (!vv) return;
+    function fit() {
+      var gap = Math.round(window.innerHeight - vv.height - vv.offsetTop), on = gap > 80 && vv.scale < 1.05 && !$('sheet').hidden;
+      if (on) { root.style.setProperty('--kb', gap + 'px'); root.style.setProperty('--vvh', Math.round(vv.height) + 'px'); }
+      if (on === root.classList.contains('kb')) return;
+      root.classList.toggle('kb', on);
+      var a = document.activeElement;
+      if (on && a && $('sheet').contains(a)) a.scrollIntoView({ block: 'nearest' });
+    }
+    vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
+  })();
 
   // Drag the sheet down by its top edge to close it. Only starts when the sheet's content is scrolled to the top,
   // so normal scrolling inside a long sheet still works.
