@@ -24,6 +24,9 @@
     var p = null;
     try { p = localStorage.getItem('dailyjoy.palette'); } catch (e) {}
     if (p && /^[a-z]+$/.test(p) && p !== 'candy') document.documentElement.dataset.palette = p;
+    var z = null;
+    try { z = localStorage.getItem('dailyjoy.textSize'); } catch (e) {}
+    if (z === 'l' || z === 'xl') document.documentElement.dataset.text = z;
   })();
 </script>
 </head>
@@ -114,8 +117,8 @@
 
     <form id="addForm" class="add-card" autocomplete="off">
       <div class="add-row">
-        <span class="spark" aria-hidden="true">✨</span>
         <input id="newTitle" type="text" placeholder="Add a task… “Gym at 6pm”" enterkeyhint="done" aria-label="New task">
+        <button type="button" id="topMic" class="mic-btn" aria-label="Add by voice"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>
         <button type="submit" class="add-btn" aria-label="Add task">+</button>
       </div>
       <div class="add-chips day-chips" id="dayChips">
@@ -137,12 +140,14 @@
       <button type="button" id="bannerBtn" class="btn small banner-btn">Review</button>
     </div>
 
-    <div class="filters" role="tablist">
-      <button type="button" data-f="all" role="tab">All<span class="n" id="nAll"></span></button>
-      <button type="button" data-f="todo" role="tab">To do<span class="n" id="nTodo"></span></button>
-      <button type="button" data-f="done" role="tab">Done<span class="n" id="nDone"></span></button>
+    <div id="filterRow" class="filter-row">
+      <div class="filters" role="tablist">
+        <button type="button" data-f="all" role="tab">All<span class="n" id="nAll"></span></button>
+        <button type="button" data-f="todo" role="tab">To do<span class="n" id="nTodo"></span></button>
+        <button type="button" data-f="done" role="tab">Done<span class="n" id="nDone"></span></button>
+      </div>
+      <div id="cats" class="cats"></div>
     </div>
-    <div id="cats" class="cats"></div>
 
     <section id="list" class="list" aria-live="polite"></section>
     <div id="empty" class="empty" hidden></div>
@@ -157,11 +162,16 @@
 </div>
 
 <form id="stickyAdd" class="sticky-add" autocomplete="off" aria-label="Add a task">
-  <span class="spark" aria-hidden="true">✨</span>
   <input id="stickyTitle" type="text" placeholder="Add a task…" enterkeyhint="done" aria-label="New task">
+  <button type="button" id="stickyMic" class="mic-btn" aria-label="Add by voice"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>
   <button type="submit" class="add-btn" aria-label="Add task">+</button>
 </form>
-<button type="button" id="fabMic" class="fab-mic show" aria-label="Add by voice"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>
+<nav id="tabs" class="tabs" aria-label="Main">
+  <button type="button" data-tab="today" class="on" aria-current="page"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.8 2.8L16.2 9.5"/></svg>Today</button>
+  <button type="button" data-tab="upcoming"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="4"/><path d="M3.5 10h17M8 2.8v4M16 2.8v4"/></svg>Coming up</button>
+  <button type="button" data-tab="someday"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5a4.5 4.5 0 0 1-.6-9A5.8 5.8 0 0 1 17.6 9a4.8 4.8 0 0 1-.6 9.5z"/></svg>Someday</button>
+  <button type="button" data-tab="joy"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1L3.2 9.6l6.1-.8z"/></svg>Your Joy</button>
+</nav>
 <div id="toast" class="toast" role="status"></div>
 <div id="offlineBar" class="update-bar offline-bar" role="status" hidden><span>📶 <b>No internet connection.</b> To use Smart add and for a better experience, connect to Wi-Fi or cellular data.</span><button type="button" id="offlineClose" class="hint-close" aria-label="Dismiss">✕</button></div>
 <div id="updateBar" class="update-bar" role="status" hidden><span>✨ A new version is ready</span><button type="button" id="updateBtn" class="btn primary small">Refresh</button></div>
