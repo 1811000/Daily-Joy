@@ -114,10 +114,12 @@ const TASK_SCHEMA = {
   required: ['tasks'],
   additionalProperties: false
 };
+// One model for both apps: it understands Egyptian Arabic far better than the smaller ones.
+const SMART_AI = { model: '@cf/openai/gpt-oss-120b', max_tokens: 3000, reasoning_effort: 'low' };
 const SMART_RULES = [
   'You turn one spoken or typed sentence into a to-do list for a personal planner app.',
   'The sentence may hold one task or several. Return every task as its own item, in the order said.',
-  'Use the person\'s own language for "title". Sentence case: capitalise only the first word and proper names, never every word. Keep names capitalised as the person wrote them (Omar, Sara, Hana). Keep the key detail (what, who, where), for example "Email the boss about the report", not "Email". Drop only filler like "remind me to", "I want you to", "and then", "maybe".',
+  'Write every new "title" in natural English. When the sentence is in Arabic, translate it, and write names of people and places in Latin letters: "أكلم سارة" is "Call Sara". Sentence case: capitalise only the first word and proper names, never every word. Keep names capitalised as the person wrote them (Omar, Sara, Hana). Keep the key detail (what, who, where), for example "Email the boss about the report", not "Email". Drop only filler like "remind me to", "I want you to", "and then", "maybe".',
   '"date" is YYYY-MM-DD, worked out from the current date and weekday given by the user. A weekday name, with or without "this" or "next" ("Thursday", "this Thursday", "next Thursday"), always means the nearest coming occurrence of that day, never today unless said "today" and never the week after. Example: if today is Tuesday 2026-12-01, "next Thursday" is 2026-12-03. Only skip a week when they say "the week after next", "in two weeks" or "Thursday next week". Look the date up in the list given. If no day is said for a task, or the day is vague ("some day", "sometime", "one day"), use "" (empty).',
   'A day or time said once can apply to the tasks that follow it when the sentence clearly groups them (for example "tomorrow gym at 6pm and call mom at 8" means both are tomorrow). A time belongs only to the task in the same clause: in "buy bread at 10 and call mom", mom gets no time. Never copy a time to a task that has none.',
   '"time" is 24-hour HH:MM. When the person gives a clock time with no am/pm (like "6:30" or "at 6") and the task is for today (or no day is said), pick the NEXT moment the clock will show that time after the current time: at 17:30, "6:30" means 18:30; at 08:00, "6:30" means 18:30 (the 06:30 has passed); at 05:00, "6:30" means 06:30; at 23:00, "7" means 07:00 tomorrow, so set date to tomorrow. When the task is for a later day with no am/pm, 1 to 6 means afternoon or evening ("tomorrow at 6:20" is 18:20, "Monday at 3" is 15:00) and 7 to 11 means morning, unless the sentence says otherwise. An explicit am/pm, "morning", "evening" or "tonight" always wins. For social or leisure events (cinema, movie, dinner, party, drinks, concert), a bare hour from 1 to 11 with no am/pm means evening: "cinema at 7" is 19:00. "morning" 09:00, "afternoon" 14:00, "evening" 18:00, "tonight" 20:00. If no time is said, use "". Never invent a time.',
@@ -130,7 +132,8 @@ const SMART_RULES = [
   'Deleting a task: when the person cancels, deletes or removes one of the open tasks ("cancel the gym", "delete pick up mom", "forget the dentist"), return that task with "editOf" set to its id, its own title, and "remove" true. Use "remove" true only for that, and only for a task in the list. For every other task "remove" is false.',
   'Finishing a task: when the person says they already did one of the open tasks ("I washed the car", "I called mom", "done with the report", "finished the gym", "I paid the bill"), return that task with "editOf" set to its id, its own title, and "done" true. Match by meaning: "washed the car" matches the open task "Wash the car". Use "done" true only for a task in the list that the person says is finished. A plain new request ("wash the car tomorrow") is a new task, not done. For every other task "done" is false.',
   'Priority of an open task: the list shows each task priority. "Raise", "increase" or "make it urgent or important" moves it up (low to normal, normal to high). "Lower", "reduce" or "no rush" moves it down (high to normal, normal to low). Return that task with "editOf", its own title, and the new "priority". When the sentence says nothing about priority, repeat the priority shown in the list.',
-  'If the sentence holds no task at all, return an empty list.'
+  'If the sentence holds no task at all, return an empty list.',
+  'Egyptian Arabic is common. "النهاردة" is today, "بكرة" tomorrow, "بعد بكرة" the day after tomorrow, "الحد" Sunday, "الاتنين" Monday, "التلات" Tuesday, "الأربع" Wednesday, "الخميس" Thursday, "الجمعة" Friday, "السبت" Saturday; but "الساعة اتنين" is 2 o\'clock. "كل يوم حد" is weekly, "كل يوم" alone is daily. "الصبح" is morning, "العصر" afternoon, "بالليل" evening; "ونص" adds 30 minutes, "وربع" 15, "إلا ربع" takes 15 away. "فكرني" is filler. "العربية" is the car, "غدا" lunch, "عشا" dinner. "خلاص", "عملت", "رحت" or "كلمت" about an open task means "done"; "الغي" or "شيل" means "remove"; "خلي" or "أجل" changes it, and a bare hour then stays in the same half of the day as the old time. "ضروري" is high and "مش مستعجل" is low priority, still a new task.'
 ].join('\n');
 
 // Daily allowance per phone (its private code), or per network address when there is no code.
@@ -165,7 +168,7 @@ async function parseTasks(body, env, request) {
     return '- id ' + String(o.id) + ': ' + String(o.title || '').replace(/\s+/g, ' ').slice(0, 120) + when + ' [priority: ' + oldPriority(o) + ']';
   });
   const question = 'Current local date and time: ' + now + ' (' + weekday + '), time zone ' + tz + '.\n\nDates for the next week (use these for weekday names):\n' + upcomingDays(now) + (openLines.length ? '\n\nOpen tasks (you may edit one of these):\n' + openLines.join('\n') : '') + '\n\nSentence:\n' + text;
-  const data = await askAI(env, question, SMART_RULES, TASK_SCHEMA);
+  const data = await askAI(env, question, SMART_RULES, TASK_SCHEMA, Object.assign({}, SMART_AI, env.AI_MODEL ? { model: env.AI_MODEL } : {}));
   if (!data || data.error) {
     await giveBack();
     return reply({ error: (data && data.error) || 'bad_output' }, (data && data.status) || 502);
@@ -244,15 +247,14 @@ const SHOP_SCHEMA = {
   additionalProperties: false
 };
 // Chosen by testing: it understood Egyptian Arabic best, and always finished its answer. A variable SHOP_MODEL picks another.
-const SHOP_AI = { model: '@cf/openai/gpt-oss-120b', max_tokens: 3000, reasoning_effort: 'low' };
 const SHOP_RULES = [
   'You turn one spoken sentence into items for a personal shopping list app. The sentence comes from speech recognition, so it may lack commas and hold filler words.',
   'Return every thing to buy as its own item, in the order said. "milk eggs and bread" is three items. Keep one product whole: "salt and vinegar chips", "mac and cheese", "peanut butter" and "olive oil" are one item each.',
   'When the person corrects themselves ("two, no, three cartons of milk", "actually skip the bread"), return only what they ended up with.',
-  '"name" is only the product, in the person\'s own language and script, with no amount, price, day or filler like "I need to buy". Sentence case: "Oat milk". Never translate it. Keep the details that say which one to buy (brand, size, color, flavor).',
+  '"name" is only the product, in natural English, with no amount, price, day or filler like "I need to buy". Sentence case: "Oat milk". When the sentence is in Arabic, translate it: "لبن" is "Milk", "عيش" is "Bread", "جبنة رومي" is "Roumy cheese". Write brands and names in Latin letters. Keep the details that say which one to buy (brand, size, color, flavor).',
   '"qty" is how much, short: "2", "12", "1.5 kg", "3 bottles". "A dozen eggs" is "12". Use digits. Use "" when no amount is said; "a" or "some" is no amount. Never invent one.',
   '"price" is the price of one, as a number, only when the person says it; else 0.',
-  '"note" is a short extra remark that does not belong in the name ("for Omar\'s birthday", "from the bakery"); else "".',
+  '"note" is a short extra remark, also in English, that does not belong in the name ("for Omar\'s birthday", "from the bakery"); else "".',
   '"date" is YYYY-MM-DD, the day to buy it, looked up in the list of dates given. A weekday name, with or without "this" or "next", means its nearest coming date. Use "" when no day is said. A day said once applies to the things grouped with it ("tomorrow milk and eggs" means both). "time" is 24-hour HH:MM, or "" when no time is said. Never invent a day or a time.',
   '"repeat" is "" unless they say daily, weekly, every Friday (weekly, with "date" on that day), every two weeks (biweekly) or monthly.',
   '"priority" is "high" for urgent, asap or "I ran out"; "low" for no rush or whenever; else "normal". For "change" items use "" unless the sentence changes it.',
@@ -291,7 +293,7 @@ async function parseShopping(body, env, request) {
     (open.length ? '\n\nOn the list now:\n' + open.map(function (o) {
       return '- id ' + o.id + ': ' + line(o.name, 80) + (o.qty ? ', amount ' + line(o.qty, 20) : '') + (o.date ? ', for ' + line(o.date, 10) : '');
     }).join('\n') : '') + '\n\nSentence:\n' + text;
-  const data = await askAI(env, question, SHOP_RULES, SHOP_SCHEMA, Object.assign({}, SHOP_AI, env.SHOP_MODEL ? { model: env.SHOP_MODEL } : {}));
+  const data = await askAI(env, question, SHOP_RULES, SHOP_SCHEMA, Object.assign({}, SMART_AI, env.SHOP_MODEL ? { model: env.SHOP_MODEL } : {}));
   if (!data || data.error) {
     await giveBack();
     return reply({ error: (data && data.error) || 'bad_output' }, (data && data.status) || 502);
@@ -333,6 +335,8 @@ function oldPriority(o) { return ['low', 'normal', 'high'].indexOf(o && o.priori
 function newPriority(old, text) {
   const lvl = ['low', 'normal', 'high'];
   const i = lvl.indexOf(old);
+  if (/مش\s+(?:مستعجل|مهم|ضروري)/.test(text)) return 'low';
+  if (/ضروري|مستعجل|مهم/.test(text)) return 'high';
   const named = /\bpriority\b[^.!?]*?\b(?:to|as)\s+(low|normal|high|urgent|important)\b/i.exec(text);
   if (named) return /^(low)$/i.test(named[1]) ? 'low' : /^(normal)$/i.test(named[1]) ? 'normal' : 'high';
   if (/\b(?:high|top)\s+priority\b|\b(?:make|mark|set)\s+(?:it|this|that)?\s*(?:as\s+)?(?:urgent|important|high)\b/i.test(text)) return 'high';
@@ -367,6 +371,7 @@ function fixClockTimes(tasks, text, now) {
   const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(now);
   if (!m) return;
   if (/\d\s*(a\.?m\.?|p\.?m\.?)(?![a-z])|\b(morning|noon|afternoon|evening|tonight|midnight)\b/i.test(text)) return;
+  if (/الصبح|صباح|الفجر|الضهر|الظهر|العصر|المغرب|بالليل|بليل|مساء/.test(text)) return;   // the same, said in Arabic
   if (/\b[01]\d:[0-5]\d\b|\b2[0-3]:[0-5]\d\b/.test(text)) return;   // typed in 24-hour style, like 08:00 or 18:30
   const today = m[1] + '-' + m[2] + '-' + m[3], nowMin = +m[4] * 60 + +m[5];
   tasks.forEach(function (t) {
