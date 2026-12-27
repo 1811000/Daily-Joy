@@ -24,7 +24,11 @@ A free to-do app and reminder that installs on your iPhone Home Screen. No App S
 - **Alerts when the app is closed.** Optional push notifications (see [Alerts](#alerts-when-the-app-is-closed)).
 - **Keep reminding.** Tap the bell on a task and it keeps nudging you until you finish it.
 - **Someday.** A separate place for things you want to do *one day*, so they stay out of your daily plan (see [Someday](#someday)).
-- **Your Joy.** Finish tasks to earn XP, level up, collect badges and grow a little companion that cheers you on. A new level pops up with a big celebration card and confetti; a new badge shows as a small message at the bottom.
+- **What now?** One tap picks a single task for you, from the time, your top 3 and the priorities. Do it, focus on it, or ask for another one.
+- **Plan tomorrow in 30 seconds.** From 5 pm a button goes through what is left, one card at a time: swipe right for tomorrow, up for Someday, left to remove it. Then pin up to 3 that matter most. Every step can be undone.
+- **A picture on every task.** The app finds an emoji from the words, or tap the picture in Edit task to pick an emoji, your own photo or one from a web search. Photos stay on your phone; a web search sends only the words in the search box.
+- **Send to Basket Joy.** Shopping tasks offer to put their items on the Basket Joy list, through the server once the two apps are connected, or by copying.
+- **Your Joy.** Finish tasks to earn XP, level up, collect badges and grow a little companion that cheers you on. It grows up at levels 3, 6 and 10, and earns hats and rooms on the way. A new level pops up with a big celebration card and confetti; a new badge shows as a small message at the bottom.
 - **Themes.** Seven colour themes (Candy, Ocean, Forest, Sunset, Lavender, Mono and Christmas), each with light and dark.
 - **Daily rhythm.** A morning briefing card (today's tasks, what is overdue, Someday ideas) and an evening wrap-up card (how the day went). Both open in the app at their time, or when you tap the notification, plus a weekly recap.
 - **Friendly start.** A welcome screen asks for your name, then a short tour shows the basics. You can replay it any time from the menu.
@@ -125,7 +129,7 @@ The server code is in [`push-server/`](push-server/). Follow [push-server/README
 - **Privacy:** tasks are stored on your phone only. If you turn on alerts, the server sees just the reminder titles and times for your own phone, and nothing else. Typed tasks always use the built-in parser on your phone. With Smart add on, the sentence you speak with the microphone, plus the titles and times of up to 30 of your open tasks (so it can tell when you are changing one), are sent through the server to an AI model to be understood, and are not stored. You can turn Smart add off in the menu.
 - **iPhone limits:** iOS does not allow buttons inside notifications, widgets, or vibration from web apps. Sounds play only after you have touched the screen.
 - **Updates:** when a new version is published, the app shows "A new version is ready". It also checks again whenever you come back to the app and every few minutes while it is open. Tap it to update, or use Menu > Check for updates. Your tasks stay.
-- **Moving to a new phone:** use Menu > Export (copy the code or share the link), then Menu > Import on the new phone. Open a transfer link inside the Home Screen app; if it opens in the browser, the app offers to copy the code instead. The backup holds your tasks and repeats, your Someday ideas, your Dreams done history, and your level, badges and theme. Importing it on the new phone restores them, and never lowers your progress.
+- **Moving to a new phone:** use Menu > Export (copy the code or share the link), then Menu > Import on the new phone. Open a transfer link inside the Home Screen app; if it opens in the browser, the app offers to copy the code instead. The backup holds your tasks and repeats, your Someday ideas, your Dreams done history, and your level, badges and theme. Photos on tasks are only in the file (Export > Save a file), because a code or link would get too long. Importing it on the new phone restores them, and never lowers your progress.
 
 ## For the developer
 
@@ -134,6 +138,8 @@ Daily Joy is a plain HTML, CSS and JavaScript web app (a PWA). There is no build
 ```
 index.html            the page
 app.js                all the app logic
+emoji.js              the words behind each task's automatic picture (English and Arabic)
+companion.js          the drawn companion, its hats and its rooms
 styles.css            the look
 sw.js                 service worker (offline, updates, push)
 manifest.webmanifest  install info
@@ -145,7 +151,7 @@ docs/                 install guide pictures and PDF
 
 - **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
 - **Import links from other tools:** `https://1811000.github.io/Daily-Joy/#import=<token>`, where `<token>` is the base64url (no padding) of the UTF-8 JSON array of tasks, for example `[{"Id":"ext-1","Title":"Dentist","Date":"2026-12-12","Time":"10:00"}]`. Fields: `Title` (required), `Date` (`YYYY-MM-DD`, default today), `Time` (`HH:MM`, 24h), `Category` (`general`, `work`, `home`, `health`, `shopping`, `learning` or `fun`), `Priority` (0 low, 1 normal, 2 high), `Notes`, `Done`, and `Id` (letters, digits, `-` and `_`, up to 64). A task whose `Id` is already on the phone is updated, not duplicated. The app's own links gzip the JSON first; the receiver spots the gzip header and accepts both. The app always asks before importing.
-- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26bx` to `dailyjoy-v26by`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
+- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26by` to `dailyjoy-v26bz`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
 - **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
 
 ---

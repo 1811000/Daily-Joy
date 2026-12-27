@@ -1,9 +1,9 @@
 // Daily Joy service worker: caches the app so it opens with no internet.
 // Bump VERSION whenever you change a file so phones pick up the new copy.
-var VERSION = 'dailyjoy-v26by';
+var VERSION = 'dailyjoy-v26bz';
 // Push server address. Must match PUSH_SERVER in app.js. Leave '' until the Worker is deployed.
 var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
-var FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
+var FILES = ['./', 'index.html', 'styles.css', 'app.js', 'emoji.js', 'companion.js', 'manifest.webmanifest',
              'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
