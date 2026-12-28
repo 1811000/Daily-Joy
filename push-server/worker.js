@@ -123,8 +123,8 @@ const TASK_SCHEMA = {
   required: ['tasks'],
   additionalProperties: false
 };
-// One model for both apps: it understands Egyptian Arabic far better than the smaller ones.
-const SMART_AI = { model: '@cf/openai/gpt-oss-120b', max_tokens: 3000, reasoning_effort: 'low' };
+// One model for both apps. Tested on Egyptian Arabic: as good as its bigger brother gpt-oss-120b, in 1 to 3 seconds instead of 6 to 20.
+const SMART_AI = { model: '@cf/openai/gpt-oss-20b', max_tokens: 3000, reasoning_effort: 'low' };
 const SMART_RULES = [
   'You turn one spoken or typed sentence into a to-do list for a personal planner app.',
   'The sentence may hold one task or several. Return every task as its own item, in the order said.',
@@ -142,7 +142,7 @@ const SMART_RULES = [
   'Finishing a task: when the person says they already did one of the open tasks ("I washed the car", "I called mom", "done with the report", "finished the gym", "I paid the bill"), return that task with "editOf" set to its id, its own title, and "done" true. Match by meaning: "washed the car" matches the open task "Wash the car". Use "done" true only for a task in the list that the person says is finished. A plain new request ("wash the car tomorrow") is a new task, not done. For every other task "done" is false.',
   'Priority of an open task: the list shows each task priority. "Raise", "increase" or "make it urgent or important" moves it up (low to normal, normal to high). "Lower", "reduce" or "no rush" moves it down (high to normal, normal to low). Return that task with "editOf", its own title, and the new "priority". When the sentence says nothing about priority, repeat the priority shown in the list.',
   'If the sentence holds no task at all, return an empty list.',
-  'Egyptian Arabic is common. "النهاردة" is today, "بكرة" tomorrow, "بعد بكرة" the day after tomorrow, "الحد" Sunday, "الاتنين" Monday, "التلات" Tuesday, "الأربع" Wednesday, "الخميس" Thursday, "الجمعة" Friday, "السبت" Saturday; but "الساعة اتنين" is 2 o\'clock. "كل يوم حد" is weekly, "كل يوم" alone is daily. "الصبح" is morning, "العصر" afternoon, "بالليل" evening; "ونص" adds 30 minutes, "وربع" 15, "إلا ربع" takes 15 away. "فكرني" is filler. "العربية" is the car, "غدا" lunch, "عشا" dinner. "خلاص", "عملت", "رحت" or "كلمت" about an open task means "done"; "الغي" or "شيل" means "remove"; "خلي" or "أجل" changes it, and a bare hour then stays in the same half of the day as the old time. "ضروري" is high and "مش مستعجل" is low priority, still a new task.'
+  'Egyptian Arabic is common. "النهاردة" is today, "بكرة" tomorrow, "بعد بكرة" the day after tomorrow, "الحد" Sunday, "الاتنين" Monday, "التلات" Tuesday, "الأربع" Wednesday, "الخميس" Thursday, "الجمعة" Friday, "السبت" Saturday; but "الساعة اتنين" is 2 o\'clock. "كل يوم حد" is weekly, "كل يوم" alone is daily. "الصبح" is morning, "العصر" afternoon, "بالليل" evening; "ونص" adds 30 minutes, "وربع" 15, "إلا ربع" takes 15 away. "فكرني" is filler. "العربية" is the car, "غدا" lunch ("غدا مع عمر" is "Lunch with Omar"), "عشا" dinner. "خلاص", "عملت", "رحت" or "كلمت" about an open task means "done"; "الغي" or "شيل" means "remove"; "خلي" or "أجل" changes it, and a bare hour then stays in the same half of the day as the old time. "ضروري" is high and "مش مستعجل" is low priority, still a new task.'
 ].join('\n');
 
 // Daily allowance per phone (its private code), or per network address when there is no code.
@@ -196,9 +196,14 @@ async function parseTasks(body, env, request) {
       repeat: ['daily', 'weekdays', 'weekly', 'biweekly', 'monthly'].indexOf(t.repeat) >= 0 ? t.repeat : ''
     };
   }).filter(function (t) { return t.title && !((t.remove || t.done) && !t.editOf); });   // a delete or "done" with no matching open task is dropped, never added
-  out.forEach(function (t) { t.title = stripTime(t.title, !!t.time); t.title = t.title.charAt(0).toUpperCase() + t.title.slice(1); });
+  out.forEach(function (t) { t.title = stripTime(t.title, !!t.time); if (t.repeat) t.title = t.title.replace(/(\S)\s+every\s+(?:single\s+)?(?:day|week|month|\w+day)\s*$/i, '$1'); t.title = t.title.charAt(0).toUpperCase() + t.title.slice(1); });
   fixNames(out, text);
-  fixClockTimes(out, text, now);
+  const oldDates = {};   // "move Thursday's meeting to 5" names the day it already has
+  openTasks.forEach(function (o) { if (realDate(o.date)) oldDates[String(o.id)] = o.date; });
+  fixDays(out, text, now, oldDates);
+  const oldTimes = {};   // "move the gym to 7" means the 7 nearest to the time it had
+  openTasks.forEach(function (o) { if (/^([01]\d|2[0-3]):[0-5]\d$/.test(o.time)) oldTimes[String(o.id)] = o; });
+  fixClockTimes(out, text, now, oldTimes);
   // Edits: keep the task's own title when the AI only added the time to it ("Pick up mom at 6").
   // An "edit" that changes nothing is shown as a new task instead, so a real request is never silently lost;
   // the person can tap the x on it in the confirm sheet.
@@ -255,7 +260,7 @@ const SHOP_SCHEMA = {
   required: ['items'],
   additionalProperties: false
 };
-// Chosen by testing: it understood Egyptian Arabic best, and always finished its answer. A variable SHOP_MODEL picks another.
+// It uses the same model as Smart add for tasks (SMART_AI). A variable SHOP_MODEL picks another.
 const SHOP_RULES = [
   'You turn one spoken sentence into items for a personal shopping list app. The sentence comes from speech recognition, so it may lack commas and hold filler words.',
   'Return every thing to buy as its own item, in the order said. "milk eggs and bread" is three items. Keep one product whole: "salt and vinegar chips", "mac and cheese", "peanut butter" and "olive oil" are one item each.',
@@ -329,6 +334,8 @@ async function parseShopping(body, env, request) {
     else if (!item.id && item.act === 'change') item.act = 'add';   // a change to something unknown is simply new
     return item;
   }).filter(function (t) { return t.id || (t.title && (t.act === 'add' || t.act === 'wish')); });   // "bought" or "remove" without a match is dropped, never added
+  fixPrice(out, text);
+  fixDays(out, text, now);
   fixClockTimes(out, text, now);
   return reply({
     items: out.map(function (t) {
@@ -373,10 +380,44 @@ function fixNames(tasks, text) {
   });
 }
 
+// Round prices said in Arabic words ("بخمسمية جنيه" is 500): the AI sometimes misses a zero, so one single price is read here.
+const HUNDREDS = [['(?:مية|ميه|مئة)', 100], ['(?:ميتين|متين|مئتين)', 200], ['(?:تلتمي[ةه]|تلاتمي[ةه]|ثلاثمئة)', 300], ['(?:ربعمي[ةه]|أربعمي[ةه])', 400], ['(?:خمسمي[ةه])', 500], ['(?:ستمي[ةه])', 600], ['(?:سبعمي[ةه])', 700], ['(?:تمنمي[ةه]|تمانمي[ةه])', 800], ['(?:تسعمي[ةه])', 900]];
+function fixPrice(items, text) {
+  const priced = items.filter(function (t) { return t.price; });
+  if (priced.length !== 1 || (text.match(/جنيه/g) || []).length !== 1) return;
+  const hit = HUNDREDS.find(function (h) { return new RegExp('(?:^|\\s)ب?' + h[0] + '\\s+جنيه').test(text); });
+  if (hit && [0.01, 0.1, 10, 100].some(function (k) { return Math.abs(priced[0].price * k - hit[1]) < 0.001; })) priced[0].price = hit[1];   // only a wrong number of zeros
+}
+
+// The days of the week, as they are said. In Arabic some are also numbers ("الساعة اتنين", "تلات علب"), so those need "يوم" in front.
+const DAY_WORDS = [
+  /\bsundays?\b|يوم\s+(?:ال)?حد(?![\u0621-\u064A])/i, /\bmondays?\b|يوم\s+(?:ال)?[اإ]?تنين(?![\u0621-\u064A])/i, /\btuesdays?\b|يوم\s+(?:ال)?(?:تلات|ثلاثاء|تلاتاء)(?![\u0621-\u064A])/i,
+  /\bwednesdays?\b|يوم\s+(?:ال)?[أا]ربع(?:اء|ا)?(?![\u0621-\u064A])/i, /\bthursdays?\b|(?:يوم\s+(?:ال)?|ال)خميس(?![\u0621-\u064A])/i, /\bfridays?\b|(?:يوم\s+(?:ال)?|ال)جمع[ةه](?![\u0621-\u064A])/i,
+  /\bsaturdays?\b|(?:يوم\s+(?:ال)?|ال)سبت(?![\u0621-\u064A])/i
+];
+// A single named day is looked up here in code, not by the AI: it always means the nearest one coming, never today.
+// "Every Sunday" ("كل يوم حد") is weekly, also when the AI reads "every day" in it.
+function fixDays(tasks, text, now, oldDates) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(now);
+  const said = DAY_WORDS.map(function (re, i) { return re.test(text) ? i : -1; }).filter(function (i) { return i >= 0; });
+  if (!m || !said.length) return;
+  const every = /\bevery\s+(?:single\s+)?\w+day\b/i.test(text.replace(/\bevery\s+(?:single\s+)?day\b/gi, '')) || /كل\s+(?:يوم\s+)?(?:ال)?(?:حد|[اإ]?تنين|تلات|ثلاثاء|[أا]ربع|خميس|جمع[ةه]|سبت)(?![\u0621-\u064A])/.test(text);
+  const daily = /\bevery\s+(?:single\s+)?day\b|\bdaily\b/i.test(text) || /كل\s+يوم(?!\s+(?:ال)?(?:حد|[اإ]?تنين|تلات|ثلاثاء|[أا]ربع|خميس|جمع[ةه]|سبت)(?![\u0621-\u064A]))/.test(text);
+  if (every && !daily) tasks.forEach(function (t) { if (t.repeat === 'daily') t.repeat = 'weekly'; });
+  // Another day in the same sentence, or a week skipped: that is left to the AI
+  if (said.length > 1 || daily || /\b(?:today|tonight|tomorrow|weeks?|weekend|months?|after|before)\b|\d(?:st|nd|rd|th)\b|النهارد[ةه]|بكر[ةه]|[أا]سبوع|شهر|بعد|قبل/i.test(text)) return;
+  const today = m[1] + '-' + m[2] + '-' + m[3], ahead = (said[0] - new Date(today + 'T00:00:00Z').getUTCDay() + 7) % 7 || 7;
+  tasks.forEach(function (t) {
+    const old = oldDates && t.editOf && oldDates[t.editOf];
+    if (old && new Date(old + 'T00:00:00Z').getUTCDay() === said[0]) { if (t.date) t.date = old; return; }
+    if (t.date || (tasks.length === 1 && !t.remove && !t.done)) t.date = addDays(today, ahead);
+  });
+}
+
 // Plain clock times ("6:30", "at 3") with no am/pm or part of the day are settled here in code, not by the AI:
 // for today it is the NEXT time the clock shows it, for a later day 1-6 is afternoon/evening and 7-11 is morning.
 // If the sentence says am/pm/morning/evening/etc. we trust the AI's reading.
-function fixClockTimes(tasks, text, now) {
+function fixClockTimes(tasks, text, now, oldTimes) {
   const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(now);
   if (!m) return;
   if (/\d\s*(a\.?m\.?|p\.?m\.?)(?![a-z])|\b(morning|noon|afternoon|evening|tonight|midnight)\b/i.test(text)) return;
@@ -393,6 +434,11 @@ function fixClockTimes(tasks, text, now) {
     if (/\b(cinema|movie|dinner|party|concert|drinks|date|wedding|game)\b/i.test(t.title) && h >= 1 && h <= 11) {
       t.time = ('0' + (h + 12)).slice(-2) + ':' + ('0' + mi).slice(-2);
       return;
+    }
+    const old = oldTimes && t.editOf && oldTimes[t.editOf];
+    if (old && h >= 1 && h <= 12) {   // of the two times this can be, the one nearest to the old time, if it is still ahead
+      const was = +old.time.slice(0, 2) * 60 + +old.time.slice(3), am = (h % 12) * 60 + mi, pick = Math.abs(am + 720 - was) <= Math.abs(am - was) ? am + 720 : am, day = t.date || old.date || today;
+      if (day > today || (day === today && pick > nowMin)) { t.time = ('0' + Math.floor(pick / 60)).slice(-2) + ':' + ('0' + mi).slice(-2); return; }
     }
     if (h < 1 || h > 11) return;   // 12 and 13+ are left alone; only 1 to 11 can mean two times of day
     const date = t.date || today;
@@ -551,7 +597,16 @@ async function askClaude(env, question, rules, schema) {
 }
 
 // Cloudflare Workers AI (needs an AI binding named AI). Its JSON mode returns the parsed object under "response".
+// Now and then an answer comes back garbled (brackets inside a value, or half finished); it gets one more try.
 async function askWorkersAI(env, question, rules, schema, options) {
+  const first = await askOnce(env, question, rules, schema, options);
+  return first.error === 'bad_output' || (!first.error && garbled(first)) ? askOnce(env, question, rules, schema, options) : first;
+}
+function garbled(data) {
+  const list = data.tasks || data.items;
+  return !Array.isArray(list) || list.some(function (t) { return !t || Object.keys(t).some(function (k) { return typeof t[k] === 'string' && /[{}\[\]]/.test(t[k]); }); });
+}
+async function askOnce(env, question, rules, schema, options) {
   let out;
   try {
     out = await env.AI.run((options && options.model) || env.AI_MODEL || '@cf/mistralai/mistral-small-3.1-24b-instruct', Object.assign({
