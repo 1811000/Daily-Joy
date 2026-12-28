@@ -502,7 +502,10 @@
       info.push(itDone + '/' + t.Items.length + ' steps');
     }
     if (t.Basket && !t.Done) info.push('In Basket Joy');
-    if (!t.Done && !t.Basket && basketItems(t).length) meta += '<button type="button" class="tag t-basket">🧺 Send to Basket Joy</button>';
+    if (!t.Done && !t.Basket && basketItems(t).length) {
+      var job = basketJobs[t.Id], js = job ? job.state : '';
+      meta += '<button type="button" class="tag t-basket' + (js === 'failed' ? ' failed' : '') + '">' + (js === 'busy' ? '🧺 Sending…' : js === 'failed' ? '⚠️ Not sent. Try again' : '🧺 Send to Basket Joy') + '</button>';
+    }
     if (t.Nag && !t.Done && t.Time) info.push('<span aria-label="Keeps reminding">🔔</span>');
     return '<article class="task' + (t.Done ? ' done' : '') + '" data-id="' + t.Id + '" style="--cc:' + c.color + '">' +
       '<button type="button" class="check" aria-label="' + (t.Done ? 'Mark not done' : 'Mark done') + '"></button>' +
@@ -2742,7 +2745,7 @@
       '<div class="seg wrap" style="margin-top:12px">' +
         (t.Done ? '' : '<button type="button" id="eFocus">🍅 Focus timer</button>') +
         (t.Series ? '<button type="button" id="eHabit">📅 Habit view</button>' : '') + '</div>' +
-      (t.Done ? '' : '<button type="button" class="btn soft cal-btn" id="eBasket">🧺 Send to Basket Joy</button>') +
+      (t.Done ? '' : '<button type="button" class="btn soft cal-btn" id="eBasket" data-id="' + t.Id + '">' + (t.Basket ? '🧺 Send to Basket Joy again' : '🧺 Send to Basket Joy') + '</button>') +
       (t.Done ? '' : '<button type="button" class="btn soft cal-btn" id="eSomeday">💭 Move to Someday</button>') +
       '</details>' +
       '<div class="sheet-actions"><button type="button" class="btn danger" id="eDel" aria-label="Delete">🗑️</button>' +
@@ -2815,7 +2818,7 @@
       drawItems();
       if ($('eFocus')) $('eFocus').onclick = function () { closeSheet(); setTimeout(function () { focusSheet(id); }, 350); };
       if ($('eHabit')) $('eHabit').onclick = function () { closeSheet(); setTimeout(function () { habitSheet(id); }, 350); };
-      if ($('eBasket')) $('eBasket').onclick = function () { basketSheet(id); };
+      if ($('eBasket')) $('eBasket').onclick = function () { commit(true); basketTap(id); };
       if ($('eSomeday')) $('eSomeday').onclick = function () {
         // Only this one (a repeating task keeps repeating). Title, category, priority and notes come along.
         var title = $('eTitle').value.trim() || t.Title;
@@ -3198,9 +3201,43 @@
   }
   function basketSend(items, id) {
     var stop = window.AbortController ? new AbortController() : null, timer = setTimeout(function () { if (stop) stop.abort(); }, 12000);
-    return fetch(PUSH_SERVER + '/basket/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: stop ? stop.signal : undefined,
+    return fetch(PUSH_SERVER + '/basket/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true, signal: stop ? stop.signal : undefined,   // keepalive: it still goes out when the app is closed right after the tap
       body: JSON.stringify({ to: basketCode(), id: id, items: items }) }).then(function (r) { return r.ok ? r.json().then(function (d) { return !!(d && d.ok); }) : false; })
       .catch(function () { return false; }).then(function (ok) { clearTimeout(timer); return ok; });
+  }
+  // One tap sends. basketJobs holds what is on its way or did not arrive, by task; it is not saved.
+  var basketJobs = {};
+  function basketMsgId() { var s = newId().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30); while (s.length < 8) s += '0'; return s; }
+  function basketLabel(id) {   // the same button inside the open Edit window
+    var b = $('eBasket'), j = basketJobs[id], t = find(id); if (!b || b.dataset.id !== id || !t) return;
+    b.disabled = !!j && j.state === 'busy';
+    b.textContent = j ? (j.state === 'busy' ? '🧺 Sending…' : '⚠️ Not sent. Try again') : t.Basket ? '✓ Sent to Basket Joy' : '🧺 Send to Basket Joy';
+  }
+  function basketTap(id) {
+    var t = find(id), old = basketJobs[id]; if (!t || (old && old.state === 'busy')) return;
+    if (!basketCode()) { basketConnect(id); return; }   // the first time: connect, then it sends by itself
+    var items = basketItems(t);
+    if (!items.length) {   // asked for from inside a task that doesn't read like shopping: its open steps, or its title
+      items = t.Items.filter(function (x) { return !x.D; }).map(function (x) { return x.T; });
+      if (!items.length) items = [t.Title.slice(0, 120)];
+    }
+    var text = items.join('\n'), again = old && old.text === text;
+    var job = basketJobs[id] = { state: 'busy', text: text, msg: again ? old.msg : basketMsgId(), tries: again ? old.tries + 1 : 1 };
+    render(); basketLabel(id);
+    basketSend(items, job.msg).then(function (ok) { return ok || basketSend(items, job.msg); }).then(function (ok) {   // the same id twice counts once, so trying again is safe
+      if (basketJobs[id] !== job) return;
+      var x = find(id);
+      if (ok) {
+        delete basketJobs[id];
+        if (x) { x.Basket = true; save(); }
+        render(); basketLabel(id);
+        say('On its way to Basket Joy 🧺 ' + truncate(items.join(', '), 60), null, 4000);
+        return;
+      }
+      job.state = 'failed'; render(); basketLabel(id);
+      if (job.tries > 1 && x && $('sheet').hidden) { basketSheet(id); $('bkNote').textContent = 'It still doesn’t go through. Copy the list and paste it in Basket Joy, or try again later.'; }
+      else say(navigator.onLine === false ? 'You’re offline, so it was not sent. Tap it again later 📶' : 'That didn’t reach Basket Joy. Tap it to try again', null, 5000);
+    });
   }
   function basketSheet(id) {
     var t = find(id); if (!t) return;
@@ -3211,10 +3248,9 @@
       '<div class="sheet-actions">' + (on ? '<button type="button" class="btn soft" id="bkCopy">Copy instead</button><button type="button" class="btn primary" id="bkGo">Send</button>' : '<button type="button" class="btn primary" id="bkCopy">Copy the list</button>') + '</div>' +
       (on ? '' : '<button type="button" class="btn ghost small bk-link" id="bkLink">Connect Basket Joy once, then it’s one tap</button>');
     openSheet(html, function () {
-      var msgId = newId().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30); while (msgId.length < 8) msgId += '0';
-      var sentText = '';
+      var job = basketJobs[id], msgId = job ? job.msg : basketMsgId(), sentText = job ? job.text : '';
       function lines() { return $('bkText').value.split('\n').map(function (x) { return x.trim().slice(0, 120); }).filter(Boolean).slice(0, 50); }
-      function finish(text) { var x = find(id); if (x) { x.Basket = true; save(); render(); } closeSheet(); say(text, null, 4000); }
+      function finish(text) { var x = find(id); delete basketJobs[id]; if (x) { x.Basket = true; save(); render(); } closeSheet(); say(text, null, 4000); }
       $('bkCopy').onclick = function () {
         var l = lines(); if (!l.length) { $('bkText').focus(); return; }
         copyText(l.join('\n')).then(function (ok) { if (ok) finish('Copied. Now paste it in Basket Joy 🧺'); else $('bkNote').textContent = 'Could not copy. Press and hold the list above to copy it.'; });
@@ -3236,16 +3272,27 @@
   function basketConnect(backTo) {
     var on = basketCode();
     var html = '<h2>🧺 Connect Basket Joy</h2><p class="muted">' + (on ? 'Connected. Shopping tasks can be sent with one tap.' : 'In Basket Joy, open <b>Menu</b>, then <b>Daily Joy</b>, then <b>Connect</b>, and copy the code. Then paste it here. You only do this once.') + '</p>' +
-      '<input class="field" id="bkCode" placeholder="BJ1.…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Code from Basket Joy"' + (on ? ' value="BJ1.' + on + '"' : '') + '><p class="muted" id="bkCodeNote" role="status"></p>' +
-      '<div class="sheet-actions">' + (on ? '<button type="button" class="btn soft" id="bkOff">Disconnect</button>' : '<button type="button" class="btn soft" id="bkCancel">‹ Back</button>') + '<button type="button" class="btn primary" id="bkSave">' + (on ? 'Save' : 'Connect') + '</button></div>';
+      '<input class="field" id="bkCode" placeholder="BJ1.…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Code from Basket Joy"' + (on ? ' value="BJ1.' + on + '"' : '') + '>' +
+      (!on && navigator.clipboard && navigator.clipboard.readText ? '<button type="button" class="btn soft cal-btn" id="bkPaste">📋 Paste the code</button>' : '') + '<p class="muted" id="bkCodeNote" role="status"></p>' +
+      '<div class="sheet-actions">' + (on ? '<button type="button" class="btn soft" id="bkOff">Disconnect</button>' : '<button type="button" class="btn soft" id="bkCancel">‹ Back</button>') + '<button type="button" class="btn primary" id="bkSave">' + (on ? 'Save' : backTo ? 'Connect and send' : 'Connect') + '</button></div>' +
+      (!on && backTo ? '<button type="button" class="btn ghost small bk-link" id="bkCopyWay">Copy the list instead</button>' : '');
     openSheet(html, function () {
-      function leave() { if (backTo && find(backTo)) basketSheet(backTo); else closeSheet(); }
+      function leave() { closeSheet(); }
+      if ($('bkCopyWay')) $('bkCopyWay').onclick = function () { basketSheet(backTo); };
+      if ($('bkPaste')) $('bkPaste').onclick = function () {
+        navigator.clipboard.readText().then(function (s) {
+          if (!$('bkCode')) return;
+          var c = readBasketCode(s);
+          if (c) { $('bkCode').value = 'BJ1.' + c; $('bkSave').click(); } else $('bkCodeNote').textContent = 'No code copied yet. Copy it in Basket Joy first.';
+        }, function () { if ($('bkCode')) $('bkCode').focus(); });
+      };
       if ($('bkOff')) $('bkOff').onclick = function () { lsSet(BASKET, ''); say('Basket Joy disconnected'); leave(); };
       if ($('bkCancel')) $('bkCancel').onclick = function () { if (backTo) leave(); else menuSheet(); };
       $('bkSave').onclick = function () {
         var c = readBasketCode($('bkCode').value);
         if (!c) { $('bkCodeNote').textContent = 'That doesn’t look like the code. It starts with BJ1.'; return; }
         lsSet(BASKET, c); say('Basket Joy connected 🧺'); leave();
+        if (!on && backTo && find(backTo)) basketTap(backTo);
       };
     });
   }
@@ -4542,7 +4589,7 @@
     if (Date.now() - lastSwipe < 400) return;
     var card = e.target.closest('.task'); if (!card) return;
     if (e.target.closest('.check')) toggle(card.dataset.id, card);
-    else if (e.target.closest('.t-basket')) basketSheet(card.dataset.id);
+    else if (e.target.closest('.t-basket')) basketTap(card.dataset.id);
     else editSheet(card.dataset.id);
   });
   document.querySelector('.filters').addEventListener('click', function (e) {

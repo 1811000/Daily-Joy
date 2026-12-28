@@ -1195,3 +1195,5 @@ body:has(.big-card) .toast.show { transform: translate(-50%, 0); }
 .cel-emoji.pal svg { display: block; width: 100%; }
 .bk-link { display: block; margin: 8px auto 0; height: auto; min-height: 44px; white-space: normal; }
 @media (prefers-reduced-motion: reduce) { .pal-live, .pal-live.hop { animation: none; } }
+.t-basket.failed { --tc: var(--danger); }
+#bkPaste { margin-top: 8px; }
