@@ -9,7 +9,7 @@
 
   // Alerts when the app is closed. Fill these in after deploying push-server (see push-server\README.md).
   // PUSH_SERVER must also be set to the same address in sw.js.
-  var APP_VERSION = 'dailyjoy-v26cf';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
+  var APP_VERSION = 'dailyjoy-v26cg';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
   var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
   var VAPID_PUBLIC = 'BPUNVuOyD3rhnzWltsrevil4lK-XCImho4chO5_s5x09Hoa6nQ912ocNqgDUwv-nq02kIBVKrMMW9muxHi-Z-yI';
   var PUSHON = 'dailyjoy.push';
@@ -565,15 +565,15 @@
     });
   }
 
-  var stepsOpen = {};   // tasks whose checklist is unfolded in the list
+  var stepsOpen = {}, stepsFresh = '';   // tasks whose checklist is unfolded in the list; the one that was just tapped (it moves once)
   function stepsBox(t) {
-    return '<div class="st-box">' + t.Items.map(function (x, i) {
-      return '<div class="st-row' + (x.D ? ' on' : '') + '"><button type="button" class="st-tick" data-i="' + i + '" aria-pressed="' + x.D + '"><span class="st-c">' + (x.D ? '✓' : '') + '</span><span class="st-t">' + esc(tidy(x.T)) + '</span></button>' + linkIcon(x.T) + '</div>';
+    return '<div class="st-box' + (stepsFresh === t.Id ? ' fresh' : '') + '">' + t.Items.map(function (x, i) {
+      return '<div class="st-row' + (x.D ? ' on' : '') + (stepsFresh === t.Id + '/' + i ? ' fresh' : '') + '"><button type="button" class="st-tick" data-i="' + i + '" aria-pressed="' + x.D + '"><span class="st-c">' + (x.D ? '✓' : '') + '</span><span class="st-t">' + esc(tidy(x.T)) + '</span></button>' + linkIcon(x.T) + '</div>';
     }).join('') + '</div>';
   }
   function stepTap(id, i) {
     var t = find(id), x = t && t.Items[i]; if (!x) return;
-    x.D = !x.D; save(); render();
+    x.D = !x.D; save(); stepsFresh = id + '/' + i; render(); stepsFresh = '';
     if (x.D && navigator.vibrate) navigator.vibrate(12);
     if (x.D && t.Items.every(function (y) { return y.D; })) say('All steps done! Tick the task when you’re ready ✨');
   }
@@ -614,7 +614,7 @@
     for (var i = 0; i < 7; i++) {
       var d = addDays(first, i), k = key(d), list = tasksOn(k);
       var allDone = list.length && list.every(function (t) { return t.Done; });
-      html += '<button type="button" class="day' + (k === tk ? ' today' : '') + (k === vk ? ' sel' : '') + '" data-k="' + k + '" aria-label="' + shortDate(d) + '">' +
+      html += '<button type="button" class="day' + (k === tk ? ' today' : '') + (k === vk ? ' sel' : '') + '" data-k="' + k + '" aria-label="' + shortDate(d) + '">' + (k === vk ? '<i class="day-pill"></i>' : '') +
         '<span class="dw">' + WD[d.getDay()].slice(0, 2) + '</span><span class="dn">' + d.getDate() + '</span>' +
         (list.length ? '<span class="dot' + (allDone ? ' done' : '') + '"></span>' : '') + '</button>';
     }
@@ -1426,12 +1426,17 @@
 
   // Changing day slides the list in from the side you moved towards.
   function setView(d) {
-    var moved = key(d) !== key(view), dir = d > view ? 1 : -1;
+    var moved = key(d) !== key(view), dir = d > view ? 1 : -1, box = $('days');
+    var from = moved && box.querySelector('.sel'), week = box.firstChild && box.firstChild.dataset.k, x = from ? from.offsetLeft : 0;
     view = d; catFilter = null; render();
     if (!moved) return;
-    var l = $('list');
-    l.classList.remove('slide-r', 'slide-l'); void l.offsetWidth;
-    l.classList.add(dir > 0 ? 'slide-r' : 'slide-l');
+    var same = box.firstChild.dataset.k === week, pill = box.querySelector('.day-pill');
+    if (same && pill && pill.animate && !reduced())   // the white marker glides to the new day
+      pill.animate([{ transform: 'translateX(' + (x - pill.parentNode.offsetLeft) + 'px)' }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.32,.72,0,1)' });
+    (same ? [$('list')] : [$('list'), box]).forEach(function (l) {
+      l.classList.remove('slide-r', 'slide-l'); void l.offsetWidth;
+      l.classList.add(dir > 0 ? 'slide-r' : 'slide-l');
+    });
   }
 
   // Theme: applyTheme only shows it; setTheme also remembers the user's choice.
@@ -1569,6 +1574,38 @@
     }
     return Promise.resolve(fallback());
   }
+  // Hold a link (or a call, WhatsApp or map button) to copy it. The copying happens when the finger lifts: iPhones only allow it then.
+  (function () {
+    var a = null, timer = null, x0 = 0, y0 = 0, held = false, heldAt = 0;
+    function drop() { clearTimeout(timer); if (a) a.classList.remove('held'); a = null; held = false; }
+    document.addEventListener('touchstart', function (e) {
+      drop();
+      a = e.touches.length === 1 && e.target.closest ? e.target.closest('a.t-link, a.note-link, a.st-link') : null; if (!a) return;
+      x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+      timer = setTimeout(function () {
+        held = true; a.classList.add('held');
+        if (navigator.vibrate) navigator.vibrate(12);
+        say('Let go to copy 📋', null, 6000);
+      }, 450);
+    }, { passive: true });
+    document.addEventListener('touchmove', function (e) {
+      if (!a || (Math.abs(e.touches[0].clientX - x0) < 10 && Math.abs(e.touches[0].clientY - y0) < 10)) return;
+      if (held) { heldAt = Date.now(); $('toast').classList.remove('show'); }   // moved away: changed their mind
+      drop();
+    }, { passive: true });
+    document.addEventListener('touchcancel', function () { if (held) $('toast').classList.remove('show'); drop(); }, { passive: true });
+    document.addEventListener('touchend', function (e) {
+      if (!held) { drop(); return; }
+      var el = a, href = el.getAttribute('href'), num = el.matches('.t-call') ? href.slice(4) : el.matches('.t-wa') ? '+' + href.split('wa.me/')[1] : '';
+      if (e.cancelable) e.preventDefault();
+      heldAt = Date.now(); drop();
+      copyText(num || el.href).then(function (ok) { say(ok ? (num ? 'Number copied 📋' : 'Link copied 📋') : 'Couldn’t copy it. Please try again'); });
+    }, { passive: false });
+    document.addEventListener('click', function (e) {   // letting go is not a tap
+      if (Date.now() - heldAt < 700 && e.target.closest && e.target.closest('a')) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    document.addEventListener('contextmenu', function (e) { if (e.target.closest && e.target.closest('a.t-link, a.note-link, a.st-link') && (a || Date.now() - heldAt < 700)) e.preventDefault(); });
+  })();
   function isInstalled() { return !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)); }
 
   function exportSheet() {
@@ -1821,7 +1858,9 @@
     flushSheet();
     if (tab) document.body.dataset.tab = tab; else delete document.body.dataset.tab;
     markTab(tab);
-    var s = $('sheet'), b = $('backdrop');
+    var s = $('sheet'), b = $('backdrop'), head = function () { var h = s.querySelector('h2'); return h ? h.textContent : ''; };
+    var was = !s.hidden && s.classList.contains('show') && !reduced(), oldHead = was ? head() : '', oldH = was ? s.offsetHeight : 0;
+    s.classList.remove('swap');
     clearTimeout(sheetHideTimer);   // a sheet closed just before must not hide this one when its timer fires
     s.innerHTML = '<div class="grab"></div>' + html;
     s.style.transform = ''; s.style.transition = ''; b.style.opacity = ''; b.style.transition = '';   // clear any drag leftovers
@@ -1829,6 +1868,11 @@
     s.scrollTop = 0;   // a new sheet starts at its top, not where the last one was scrolled to (only works once it is visible)
     requestAnimationFrame(function () { requestAnimationFrame(function () { s.classList.add('show'); b.classList.add('show'); }); });
     if (mount) mount(s);
+    if (was && head() !== oldHead) {   // one window after another: the new one grows out of the old one and its words fade in
+      var more = s.offsetHeight - oldH;
+      s.classList.add('swap');
+      if (more > 0 && s.animate) s._grow = s.animate([{ transform: 'translateY(' + more + 'px)' }, { transform: 'none' }], { duration: 360, easing: 'cubic-bezier(.32,.72,0,1)' });
+    }
   }
   function closeSheet() {
     var s = $('sheet'), b = $('backdrop');
@@ -1845,8 +1889,9 @@
   // nothing (more) to scroll, so such a swipe is stopped here; swipes that scroll the pop-up itself go through.
   (function () {
     var x0 = 0, y0 = 0;
-    document.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
-    document.addEventListener('touchmove', function (e) {
+    // Only on the pop-ups themselves (and the bar under them): the page's own scrolling never waits for this check.
+    function start(e) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }
+    function move(e) {
       if (($('sheet').hidden && $('alarm').hidden) || e.touches.length > 1 || !e.cancelable) return;
       var dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
       if (Math.abs(dx) > Math.abs(dy)) return;   // sideways: swiping an idea, sliding a row
@@ -1855,7 +1900,11 @@
             (dy < 0 ? n.scrollTop + n.clientHeight < n.scrollHeight - 1 : n.scrollTop > 0)) return;
       }
       e.preventDefault();
-    }, { passive: false });
+    }
+    ['sheet', 'backdrop', 'alarm', 'tabs'].forEach(function (id) {
+      $(id).addEventListener('touchstart', start, { passive: true });
+      $(id).addEventListener('touchmove', move, { passive: false });
+    });
   })();
   // Keep the pop-up above the keyboard, so its fields and buttons stay in reach while typing.
   (function () {
@@ -1875,7 +1924,7 @@
   // so normal scrolling inside a long sheet still works.
   (function () {
     var s = $('sheet'), b = $('backdrop');
-    var y0 = 0, x0 = 0, dy = 0, armed = false, drag = false;
+    var y0 = 0, x0 = 0, dy = 0, armed = false, drag = false, trail = [];
     s.addEventListener('touchstart', function (e) {
       armed = e.touches.length === 1 && s.scrollTop <= 0;
       if (armed && e.target.closest && e.target.closest('.sd-grip')) armed = false;   // reordering, not closing
@@ -1888,10 +1937,12 @@
       if (!drag) {
         if (Math.abs(d) < 8) return;
         if (d < 0 || s.scrollTop > 0) { armed = false; return; }   // it's a scroll, leave it alone
-        drag = true; s.style.transition = 'none'; b.style.transition = 'none';
+        drag = true; trail = []; s.style.transition = 'none'; b.style.transition = 'none';
+        if (s._grow) { s._grow.cancel(); s._grow = null; }
       }
       e.preventDefault();
       dy = Math.max(0, d);
+      trail.push({ x: dy, t: Date.now() }); if (trail.length > 12) trail.shift();
       s.style.transform = 'translateY(' + dy + 'px)';
       b.style.opacity = String(Math.max(0, 1 - dy / 320));
     }, { passive: false });
@@ -1900,7 +1951,10 @@
       armed = false; drag = false;
       if (!was) return;
       s.style.transition = ''; b.style.transition = '';
-      if (dy > 110) {
+      var v = flickSpeed(trail);   // a quick flick down closes it, a flick back up keeps it
+      if ((dy > 110 && v > -.3) || (dy > 24 && v > .35)) {
+        // it leaves at the speed of the finger
+        s.style.transition = 'transform ' + Math.round(Math.max(140, Math.min(280, (s.offsetHeight - dy) / Math.max(v, .1)))) + 'ms cubic-bezier(.25,.6,.35,1)';
         s.style.transform = 'translateY(105%)'; b.style.opacity = '';
         closeSheet();
       } else {
@@ -2389,18 +2443,18 @@
   // Swiping rows sideways, shared by the task list and the Someday list. The row follows the finger and uncovers a
   // coloured strip that names the action. A long enough drag or a quick flick does it; anything less springs back.
   //   rowOf(event) -> the row or null, actionOf(row, dx) -> { cls, e, t } or null, run(id, cls, row), swiped() after any sideways drag
+  function flickSpeed(trail) {   // px per ms over the last moments, so a finger that stopped before lifting is not a flick
+    var now = Date.now(), last = trail[trail.length - 1], p = trail.filter(function (q) { return now - q.t < 120; })[0];
+    return p && last !== p ? (last.x - p.x) / Math.max(8, now - p.t) : 0;
+  }
   function swipeRows(root, rowOf, actionOf, run, swiped) {
     var row = null, bg = null, act = null, sx = 0, sy = 0, dx = 0, dir = null, trail = [], LIMIT = 80;
     function letGo() {
       var c = row, b = bg; row = null; bg = null;
       if (!c) return;
-      c.style.transition = 'transform .2s ease'; c.style.transform = '';
+      c.style.transition = 'transform .32s cubic-bezier(.32,.72,0,1)'; c.style.transform = '';
       if (b) b.classList.add('off');
-      setTimeout(function () { c.style.transition = ''; if (b) b.remove(); }, 220);
-    }
-    function speed() {   // px per ms over the last moments, so a finger that stopped before lifting is not a flick
-      var now = Date.now(), last = trail[trail.length - 1], p = trail.filter(function (q) { return now - q.t < 120; })[0];
-      return p && last !== p ? (last.x - p.x) / Math.max(8, now - p.t) : 0;
+      setTimeout(function () { if (c !== row) c.style.transition = ''; if (b) b.remove(); }, 340);
     }
     root.addEventListener('touchstart', function (e) {
       letGo();
@@ -2417,7 +2471,8 @@
       if (dir !== 'h') { row = null; return; }   // a scroll: leave it alone
       trail.push({ x: x, t: Date.now() }); if (trail.length > 12) trail.shift();
       act = actionOf(row, ddx);
-      dx = act ? Math.max(-150, Math.min(150, ddx)) : Math.max(-24, Math.min(24, ddx * .25));   // nothing to do that way: it barely gives
+      var far = Math.abs(ddx) - 100;   // past the point where it counts it gets heavier instead of hitting a wall
+      dx = act ? (far > 0 ? (ddx < 0 ? -1 : 1) * (100 + 70 * far / (far + 110)) : ddx) : Math.max(-24, Math.min(24, ddx * .25));   // nothing to do that way: it barely gives
       if (!bg) {
         bg = document.createElement('div'); bg.setAttribute('aria-hidden', 'true');
         bg.style.cssText = 'left:' + row.offsetLeft + 'px;top:' + row.offsetTop + 'px;width:' + row.offsetWidth + 'px;height:' + row.offsetHeight + 'px';
@@ -2432,7 +2487,7 @@
       var c = row; if (!c) return;
       if (dir !== 'h') { row = null; return; }
       swiped();
-      var v = speed(), flick = Math.abs(dx) > 28 && Math.abs(v) > .35 && (v > 0) === (dx > 0);
+      var v = flickSpeed(trail), flick = Math.abs(dx) > 28 && Math.abs(v) > .35 && (v > 0) === (dx > 0);
       var go = act && (flick || (Math.abs(dx) >= LIMIT && !(Math.abs(v) > .35 && (v > 0) !== (dx > 0))));   // flicking back cancels
       letGo();
       if (go) run(c.dataset.id, act.cls, c);
@@ -4704,16 +4759,37 @@
 
   // swipe the hero left/right to change day; swiping on the row of week days changes the whole week
   (function () {
-    var sx = 0, sy = 0, on = false, onWeek = false;
+    var sx = 0, sy = 0, on = false, onWeek = false, dir = null, el = null, trail = [];
     var hero = document.querySelector('.hero');
     hero.addEventListener('touchstart', function (e) {
-      var t = e.touches[0]; sx = t.clientX; sy = t.clientY; on = true;
+      var t = e.touches[0]; sx = t.clientX; sy = t.clientY; on = e.touches.length === 1; dir = null; trail = [];
       onWeek = !!(e.target.closest && e.target.closest('.week'));
     }, { passive: true });
+    // The list (or the row of days) moves along with the finger.
+    hero.addEventListener('touchmove', function (e) {
+      if (!on) return;
+      var dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
+      if (dir === null) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        dir = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'h' : 'v';
+        if (dir === 'h' && !reduced()) { el = $(onWeek ? 'days' : 'list'); el.classList.remove('slide-r', 'slide-l'); el.style.transition = 'none'; }
+      }
+      if (dir !== 'h') return;
+      trail.push({ x: dx, t: Date.now() }); if (trail.length > 12) trail.shift();
+      if (el) { el.style.transform = 'translateX(' + dx * .45 + 'px)'; el.style.opacity = String(Math.max(.35, 1 - Math.abs(dx) / 320)); }
+    }, { passive: true });
+    function rest(back) {
+      var l = el; el = null; if (!l) return;
+      l.style.transition = back ? 'transform .32s cubic-bezier(.32,.72,0,1), opacity .2s' : ''; l.style.transform = ''; l.style.opacity = '';
+      if (back) setTimeout(function () { if (l !== el) l.style.transition = ''; }, 340);
+    }
+    hero.addEventListener('touchcancel', function () { on = false; rest(true); }, { passive: true });
     hero.addEventListener('touchend', function (e) {
       if (!on) return; on = false;
       var t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
-      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) setView(addDays(view, (dx < 0 ? 1 : -1) * (onWeek ? 7 : 1)));
+      var v = flickSpeed(trail), go = Math.abs(dx) > Math.abs(dy) * 1.5 && ((Math.abs(dx) > 60 && v * dx >= -.3 * Math.abs(dx)) || (Math.abs(dx) > 28 && Math.abs(v) > .35 && v * dx > 0));
+      rest(!go);
+      if (go) setView(addDays(view, (dx < 0 ? 1 : -1) * (onWeek ? 7 : 1)));
     }, { passive: true });
   })();
 
@@ -4781,7 +4857,7 @@
     if (e.target.closest('a')) return;   // a link in the notes: the phone opens it
     if (e.target.closest('.check')) toggle(card.dataset.id, card);
     else if (e.target.closest('.t-basket')) basketTap(card.dataset.id);
-    else if (e.target.closest('.t-steps')) { stepsOpen[card.dataset.id] = !stepsOpen[card.dataset.id]; render(); }
+    else if (e.target.closest('.t-steps')) { stepsOpen[card.dataset.id] = !stepsOpen[card.dataset.id]; stepsFresh = card.dataset.id; render(); stepsFresh = ''; }
     else if (e.target.closest('.st-tick')) stepTap(card.dataset.id, +e.target.closest('.st-tick').dataset.i);
     else if (e.target.closest('.st-box')) return;   // between two steps: not a tap on the task
     else editSheet(card.dataset.id);
