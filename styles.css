@@ -217,7 +217,10 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
   font-size: calc(26px * var(--fs)); font-weight: 700; opacity: .85; border-radius: 12px;
 }
 .week-arrow:active { background: rgba(255,255,255,.18); }
-.days { flex: 1; display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.days { flex: 1; min-width: 0; clip-path: inset(-10px -3px -20px); }   /* the neighbouring weeks show only inside the strip */
+.wk-track { position: relative; will-change: transform; }
+.wk { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; position: relative; isolation: isolate; }
+.wk.side { position: absolute; top: 0; width: 100%; }
 .day {
   height: 60px; border-radius: 16px; color: var(--hero-text);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
@@ -231,7 +234,6 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .day.today:not(.sel) { background: rgba(255,255,255,.34); box-shadow: inset 0 0 0 2px rgba(255,255,255,.85); }
 .day.today:not(.sel) .dw { opacity: 1; }
 .day.sel { color: var(--on); }
-.days { isolation: isolate; }
 .day-pill { position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: #fff; box-shadow: 0 6px 16px rgba(0,0,0,.14); }
 html[data-theme="dark"] .day-pill { background: var(--text); }
 .day.sel .dot { background: currentColor; }
