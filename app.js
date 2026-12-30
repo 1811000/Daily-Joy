@@ -9,7 +9,7 @@
 
   // Alerts when the app is closed. Fill these in after deploying push-server (see push-server\README.md).
   // PUSH_SERVER must also be set to the same address in sw.js.
-  var APP_VERSION = 'dailyjoy-v26cd';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
+  var APP_VERSION = 'dailyjoy-v26ce';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
   var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
   var VAPID_PUBLIC = 'BPUNVuOyD3rhnzWltsrevil4lK-XCImho4chO5_s5x09Hoa6nQ912ocNqgDUwv-nq02kIBVKrMMW9muxHi-Z-yI';
   var PUSHON = 'dailyjoy.push';
@@ -81,6 +81,59 @@
   function cat(key) { for (var i = 0; i < CATS.length; i++) if (CATS[i].key === key) return CATS[i]; return CATS[0]; }
   function prio(p) { return PRIOS[p] || PRIOS[1]; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  // ---------- Links in notes: one tap opens them ----------
+  // Finds web addresses: https://…, www.…, or a plain name with a common ending (talabat.com/egypt). Only http(s) ever becomes a link.
+  var LINK = /https?:\/\/[^\s<>"]+|(?:^|[\s(\[،])((?:www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+|(?:[a-z0-9-]+\.)+(?:com|net|org|eg|io|app|dev|shop|store|ae|sa|uk|gl|gle|be|ly|link))(?![a-z0-9@-]|\.[a-z0-9])(?::\d+)?(?:[\/?#][^\s<>"]*)?)/gi;
+  function splitLinks(s) {   // the text in pieces: {t: words} or {t: words, u: address}
+    var out = [], at = 0, m;
+    s = String(s || ''); LINK.lastIndex = 0;
+    if (s.indexOf('.') < 0 && s.indexOf('://') < 0) return s ? [{ t: s }] : out;
+    while ((m = LINK.exec(s))) {
+      var w = m[1] || m[0], from = m.index + m[0].length - w.length, u;
+      for (;;) {   // the full stop or bracket after an address is not part of it
+        var z = w.slice(-1);
+        if (/[.,;:!?'*…،؛؟»”’]/.test(z) || (z === ')' && w.split('(').length < w.split(')').length) || (z === ']' && w.indexOf('[') < 0)) w = w.slice(0, -1); else break;
+      }
+      try { u = new URL(/^https?:/i.test(w) ? w : 'https://' + w); } catch (e) { continue; }
+      if (from > at) out.push({ t: s.slice(at, from) });
+      out.push({ t: w, u: u.href, h: u.hostname.replace(/^www\./, '') });
+      at = from + w.length;
+    }
+    if (at < s.length) out.push({ t: s.slice(at) });
+    return out;
+  }
+  function linkTag(p, cls, words) { return '<a class="' + cls + '" href="' + esc(p.u) + '" target="_blank" rel="noopener noreferrer" draggable="false">' + words + '</a>'; }
+  function linkText(s) { return splitLinks(s).map(function (p) { return p.u ? linkTag(p, 'note-link', esc(p.t)) : esc(p.t); }).join(''); }
+  // One button per link (three at most), named after its site.
+  function linkPills(s) {
+    var seen = {}, all = splitLinks(s).filter(function (p) { return p.u && !seen[p.u] && (seen[p.u] = 1); });
+    return all.slice(0, 3).map(function (p) {
+      var twin = all.some(function (q) { return q !== p && q.h === p.h; });   // two from one site: show more of the address
+      return linkTag(p, 'tag t-link', '🔗 <span>' + esc(twin ? p.t.replace(/^https?:\/\/(www\.)?/i, '') : p.h) + '</span>');
+    }).join('');
+  }
+  // The first line of the notes, without the addresses that get a button of their own.
+  function noteLine(s) {
+    var line = String(s || '').split('\n')[0], p = splitLinks(line);
+    return p.some(function (x) { return x.u; }) ? p.map(function (x) { return x.u ? ' ' : x.t; }).join('').replace(/\s+/g, ' ').replace(/^[\s:\-–(]+|[\s:\-–(]+$/g, '').replace(/^[).,]+$/, '') : line;
+  }
+  // A notes box can't hold links, so notes with a link are shown as text with real links on top of it.
+  // Tapping a link opens it; tapping anywhere else brings the box back for typing.
+  function noteLinks(ta) {
+    var v = document.createElement('div');
+    v.className = 'field note-view'; v.tabIndex = 0; v.setAttribute('role', 'group'); v.setAttribute('aria-label', 'Notes. Tap to edit');
+    ta.parentNode.insertBefore(v, ta);
+    function show() {
+      var on = document.activeElement !== ta && splitLinks(ta.value).some(function (p) { return p.u; });
+      if (on) v.innerHTML = linkText(ta.value);
+      v.hidden = !on; ta.hidden = on;
+    }
+    function type() { v.hidden = true; ta.hidden = false; ta.style.height = Math.min(320, Math.max(84, ta.scrollHeight + 4)) + 'px'; ta.focus(); }
+    v.onclick = function (e) { if (!e.target.closest('a')) type(); };
+    v.onkeydown = function (e) { if (e.key === 'Enter' && e.target === v) { e.preventDefault(); type(); } };
+    ta.addEventListener('blur', function () { setTimeout(show, 250); });   // a moment later, so the button being tapped doesn't move away
+    show();
+  }
   function newId() {
     if (window.crypto && crypto.getRandomValues) {
       var b = new Uint8Array(16); crypto.getRandomValues(b);
@@ -509,10 +562,12 @@
       meta += '<button type="button" class="tag t-basket' + (js === 'failed' ? ' failed' : '') + '">' + (js === 'busy' ? '🧺 Sending…' : js === 'failed' ? '⚠️ Not sent. Try again' : '🧺 Send to Basket Joy') + '</button>';
     }
     if (t.Nag && !t.Done && t.Time) info.push('<span aria-label="Keeps reminding">🔔</span>');
+    var note = noteLine(t.Notes);
+    if (!t.Done) meta += linkPills(t.Notes);
     return '<article class="task' + (t.Done ? ' done' : '') + '" data-id="' + t.Id + '" style="--cc:' + c.color + '">' +
       '<button type="button" class="check" aria-label="' + (t.Done ? 'Mark not done' : 'Mark done') + '"></button>' +
       '<div class="t-body"><div class="t-title">' + esc(t.Title) + '</div>' +
-      (t.Notes ? '<div class="t-notes">' + esc(t.Notes.split('\n')[0]) + '</div>' : '') +
+      (note ? '<div class="t-notes">' + esc(note) + '</div>' : '') +
       '<div class="t-info">' + info.map(function (x) { return '<span>' + x + '</span>'; }).join('') + '</div>' +
       (meta ? '<div class="t-meta">' + meta + '</div>' : '') + '</div>' +
       '<div class="badge' + (t.Photo && picUrl[t.Photo] ? ' photo' : '') + '" aria-hidden="true">' + picOf(t) + '</div></article>';
@@ -2199,11 +2254,12 @@
           var meta = [], free = !x.MaybeBy;
           if (x.Priority !== 1) meta.push(PRIOS[x.Priority].emoji + ' ' + PRIOS[x.Priority].name);
           if (x.MaybeBy) meta.push('🗓️ maybe by ' + monthLabel(x.MaybeBy));
-          if (x.Notes) meta.push('📝 note');
+          var links = linkPills(x.Notes);
+          if (x.Notes && !links) meta.push('📝 note');
           return '<div class="sd-item' + (free ? ' sd-free' : '') + '" data-id="' + x.Id + '" style="--cc:' + c.color + '">' +
             '<button type="button" class="check" data-id="' + x.Id + '" data-a="done" aria-label="Mark done"></button>' +
             '<div class="sd-body" data-id="' + x.Id + '" data-a="edit"><div class="t-title">' + picMini(x) + ' ' + esc(x.Title) + '</div>' +
-              (meta.length ? '<div class="muted sd-sub">' + esc(meta.join(' · ')) + '</div>' : '') + '</div>' +
+              (meta.length ? '<div class="muted sd-sub">' + esc(meta.join(' · ')) + '</div>' : '') + (links ? '<div class="t-meta">' + links + '</div>' : '') + '</div>' +
             (free ? '<span class="sd-grip" title="Drag to reorder" aria-label="Drag to reorder">⋮⋮</span>' : '') +
             '<button type="button" class="btn soft small sd-go" data-id="' + x.Id + '" data-a="plan">Do it on…</button></div>';
         }).join(''));
@@ -2243,8 +2299,9 @@
         b.onclick = function () { sdFoldToggle(b.dataset.fold); somedaySheet('', true); };
       });
       s.querySelectorAll('.sd-item [data-a]').forEach(function (b) {
-        b.onclick = function () {
-          if (Date.now() - sdSwipeAt < 400) return;   // a swipe is not a tap
+        b.onclick = function (e) {
+          if (Date.now() - sdSwipeAt < 400) { e.preventDefault(); return; }   // a swipe is not a tap
+          if (e.target.closest('a')) return;   // a link in the notes
           var id = b.dataset.id, a = b.dataset.a;
           if (a === 'edit') somedayEditSheet(id);
           else if (a === 'plan') somedayPlanSheet(id);
@@ -2407,7 +2464,7 @@
         s.querySelectorAll('#sdeCat button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === d.Category); });
         s.querySelectorAll('#sdePrio button').forEach(function (b) { b.classList.toggle('on', +b.dataset.v === d.Priority); });
       }
-      $('sdeMonth').value = it.MaybeBy;
+      $('sdeMonth').value = it.MaybeBy; noteLinks($('sdeNotes'));
       s.querySelectorAll('#sdeCat button').forEach(function (b) { b.onclick = function () { d.Category = b.dataset.v; sync(); }; });
       s.querySelectorAll('#sdePrio button').forEach(function (b) { b.onclick = function () { d.Priority = +b.dataset.v; sync(); }; });
       $('sdeCancel').onclick = function () { somedaySheet(); };
@@ -2762,7 +2819,7 @@
         if (d.Nag && d.Time) a.push('🔔 Reminding');
         $('eMoreTxt').textContent = a.length ? a.join(' · ') : 'Priority, repeat, checklist, notes';
       }
-      $('eNotes').oninput = moreText;
+      $('eNotes').oninput = moreText; noteLinks($('eNotes'));
       var showPic = bindPic(d, $('eTitle'), function () { return d.Category; });
       function sync() {
         s.querySelectorAll('#eWhen button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === d.Date); });
@@ -3072,7 +3129,8 @@
     var x = left[0], t = x.t, step = t.Items.filter(function (i) { return !i.D; })[0];
     var html = '<h2>🎯 What now?</h2><div class="big-card" style="--cc:' + cat(t.Category).color + '"><div class="big-pic">' + picOf(t) + '</div>' +
       '<div class="big-title">' + esc(t.Title) + '</div><div class="big-why">' + esc(x.why) + '</div>' +
-      (step ? '<div class="big-step">Start with: <b>' + esc(step.T) + '</b></div>' : t.Notes ? '<div class="big-step">' + esc(truncate(t.Notes.split('\n')[0], 90)) + '</div>' : '') + '</div>' +
+      (step ? '<div class="big-step">Start with: <b>' + esc(step.T) + '</b></div>' : noteLine(t.Notes) ? '<div class="big-step">' + esc(truncate(noteLine(t.Notes), 90)) + '</div>' : '') +
+      (linkPills(t.Notes) ? '<div class="t-meta big-links">' + linkPills(t.Notes) + '</div>' : '') + '</div>' +
       '<p class="muted now-note">' + (round || (all.length > 1 ? plural(all.length, 'task') + ' open' : 'This is the last one!')) + '</p>' +
       '<div class="big-acts"><button type="button" class="btn primary" id="nowDone">✓ Done</button>' +
       '<div class="row"><button type="button" class="btn soft" id="nowFocus">🍅 Focus on it</button>' + (all.length > 1 ? '<button type="button" class="btn soft" id="nowSkip">↻ Another one</button>' : '') + '</div></div>';
@@ -3623,7 +3681,8 @@
     box.innerHTML = '<div class="alarm-card"><div class="alarm-bell" aria-hidden="true">⏰</div>' +
       '<div class="alarm-time">' + timeDisp(t.Time) + '</div>' +
       '<div class="alarm-title">' + esc(t.Title) + '</div>' +
-      (t.Notes ? '<div class="alarm-notes">' + esc(t.Notes.split('\n')[0]) + '</div>' : '') +
+      (noteLine(t.Notes) ? '<div class="alarm-notes">' + esc(noteLine(t.Notes)) + '</div>' : '') +
+      (linkPills(t.Notes) ? '<div class="t-meta big-links">' + linkPills(t.Notes) + '</div>' : '') +
       '<div class="alarm-cat" style="--tc:' + c.color + '">' + c.emoji + ' ' + c.name + '</div>' +
       '<div class="alarm-actions"><button type="button" class="btn primary" data-a="done">✅ Done</button>' +
       '<div class="alarm-snooze"><button type="button" class="btn soft" data-a="s10">💤 +10 min</button>' +
@@ -4643,8 +4702,9 @@
 
   $('list').addEventListener('click', function (e) {
     if (e.target.closest('#doneFold')) { lsSet(DONEFOLD, lsGet(DONEFOLD) === '1' ? '0' : '1'); render(); return; }
-    if (Date.now() - lastSwipe < 400) return;
+    if (Date.now() - lastSwipe < 400) { e.preventDefault(); return; }   // the end of a swipe is not a tap, not even on a link
     var card = e.target.closest('.task'); if (!card) return;
+    if (e.target.closest('a')) return;   // a link in the notes: the phone opens it
     if (e.target.closest('.check')) toggle(card.dataset.id, card);
     else if (e.target.closest('.t-basket')) basketTap(card.dataset.id);
     else editSheet(card.dataset.id);

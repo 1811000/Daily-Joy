@@ -1203,3 +1203,12 @@ body:has(.big-card) .toast.show { transform: translate(-50%, 0); }
 @media (prefers-reduced-motion: reduce) { .pal-live, .pal-live.hop { animation: none; } }
 .t-basket.failed { --tc: var(--danger); }
 #bkPaste { margin-top: 8px; }
+
+/* ---------- Links in notes ---------- */
+.t-link, html[data-text] .t-link { min-height: 34px; max-width: 100%; box-sizing: border-box; padding: 0 12px; border-radius: 11px; --tc: #2563eb; font-size: calc(13px * var(--fs)); text-decoration: none; }
+.t-link span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-link:active { opacity: .6; }
+.big-links { justify-content: center; }
+.note-view { min-height: 84px; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; cursor: text; }
+.note-link { color: #2563eb; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+html[data-theme="dark"] .note-link { color: #8ab4ff; }
