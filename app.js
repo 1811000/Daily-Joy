@@ -9,6 +9,7 @@
 
   // Alerts when the app is closed. Fill these in after deploying push-server (see push-server\README.md).
   // PUSH_SERVER must also be set to the same address in sw.js.
+  var APP_VERSION = 'dailyjoy-v26cc';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
   var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
   var VAPID_PUBLIC = 'BPUNVuOyD3rhnzWltsrevil4lK-XCImho4chO5_s5x09Hoa6nQ912ocNqgDUwv-nq02kIBVKrMMW9muxHi-Z-yI';
   var PUSHON = 'dailyjoy.push';
@@ -192,13 +193,14 @@
     catch (e) { return {}; }
   }
   // Shown a moment later, so the "Added …" message of the same tap does not cover it.
-  var fullTimer = null;
+  var fullTimer = null, unsaved = false;   // unsaved: something is only on the screen, so the app must not reload itself
   function saveFailed() {
+    unsaved = true;
     clearTimeout(fullTimer);
     fullTimer = setTimeout(function () { say('This phone’s storage is full, so that was not saved 😢 Back up in Menu > Export, then clear Recently removed', null, 9000); }, 700);
   }
   function save() {
-    try { localStorage.setItem(STORE, JSON.stringify(tasks)); localStorage.setItem(SERIES, JSON.stringify(series)); queuePush(); }
+    try { localStorage.setItem(STORE, JSON.stringify(tasks)); localStorage.setItem(SERIES, JSON.stringify(series)); unsaved = false; queuePush(); }
     catch (e) { saveFailed(); }
   }
   function snapshot() { return JSON.parse(JSON.stringify(tasks)); }
@@ -2642,7 +2644,7 @@
       swReg.update().then(function () {
         setTimeout(function () {
           if (!$('updateBar').hidden) return;   // the "new version is ready" bar already popped up
-          say(swReg.installing || swReg.waiting ? 'New version found, getting it… ✨' : 'You have the latest version ✅');
+          say(updateWait || swReg.installing || swReg.waiting ? 'New version found, getting it… ✨' : 'You have the latest version ✅');
         }, 1500);
       }).catch(function () { say('Could not check right now, try again later'); });
       return;
@@ -4700,13 +4702,52 @@
     check();
   })();
 
+  // ---------- Updating by itself ----------
+  // A new version is loaded as soon as nothing is going on, and the same day and place on the page come back.
+  // When you are in the middle of something it waits, and offers a Refresh button in the meantime.
+  var RELOADED = 'dailyjoy.reloaded', lastTouch = 0, updateWait = null;
+  ['pointerdown', 'touchmove', 'keydown', 'wheel'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, { passive: true }); });
+  function calm() {
+    var a = document.activeElement, busy = Object.keys(basketJobs).some(function (k) { return basketJobs[k].state === 'busy'; });
+    return !document.hidden && !unsaved && !busy && !listening && !smartBusy && !alarmShowing && !celBusy && !pendingImport &&
+      $('sheet').hidden && !$('celebrate') && !$('toast').classList.contains('show') &&   // the message may hold an Undo
+      !$('newTitle').value && !$('stickyTitle').value && !newDay && !newTime && !newRepeat &&
+      !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) && Date.now() - lastTouch > 1500;
+  }
+  function refreshNow() {
+    try { sessionStorage.setItem(RELOADED, JSON.stringify({ at: Date.now(), day: key(view), y: Math.round(window.scrollY), today: key(today()) })); } catch (e) {}
+    location.reload();
+  }
+  function newVersion() {
+    // The page itself may already be the new one: opening the app loads the newest files when the internet is quick.
+    fetch('sw.js', { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).catch(function () { return ''; }).then(function (s) {
+      if (s.indexOf("'" + APP_VERSION + "'") >= 0) return;
+      var last = 0, since = Date.now();
+      try { last = (JSON.parse(sessionStorage.getItem(RELOADED) || '{}') || {}).at || 0; } catch (e) {}
+      if (Date.now() - last < 60000) { $('updateBar').hidden = false; return; }   // it just did: never go round in circles
+      clearInterval(updateWait);
+      updateWait = setInterval(function () {
+        if (calm()) { clearInterval(updateWait); refreshNow(); }
+        else if (Date.now() - since > 20000 && !document.hidden) $('updateBar').hidden = false;
+      }, 300);
+    });
+  }
+  function afterRefresh() {
+    var r = null;
+    try { r = JSON.parse(sessionStorage.getItem(RELOADED) || 'null'); } catch (e) {}
+    if (!r || r.told || !(Date.now() - r.at < 15000)) return;
+    r.told = 1; try { sessionStorage.setItem(RELOADED, JSON.stringify(r)); } catch (e) {}
+    if (validDate(r.day) && r.today === key(today())) { view = parseKey(r.day); render(); }
+    if (r.y > 0) window.scrollTo(0, r.y);
+    say('Daily Joy is up to date ✨');
+  }
+
   // Offline support
   var swReg = null;
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     // A new version takes over while this page is open; this page's code is still the old one until it reloads.
-    var hadController = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadController) $('updateBar').hidden = false; });
-    $('updateBtn').onclick = function () { location.reload(); };
+    navigator.serviceWorker.addEventListener('controllerchange', newVersion);
+    $('updateBtn').onclick = refreshNow;
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('sw.js').then(function (reg) { swReg = reg; reg.update().catch(function () {}); }).catch(function () {});
     });
@@ -4744,6 +4785,7 @@
 
   fillRepeats();
   render();
+  afterRefresh();
   loadPics();
   checkAlarms();
   takeImportHash();   // opened from a backup link
