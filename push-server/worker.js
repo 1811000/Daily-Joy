@@ -6,12 +6,17 @@
 //   POST /unsubscribe  the phone turns alerts off
 //   POST /parse        "Smart add" for Daily Joy: turns one sentence into tasks (optional)
 //   POST /shop         "Smart add" for Basket Joy, the shopping list app: turns one sentence into things to buy
+//   POST /hear         turns a short recording into words, and works out by itself if it is Arabic or English
+//   POST /photo        "Find a photo" for Basket Joy: searches the web for pictures of an item (optional)
+//   POST /basket/send  Daily Joy leaves things to buy for Basket Joy, under the code Basket Joy made
+//   POST /basket/take  Basket Joy picks them up
 //   every minute (cron) it sends an empty "ping" to the phone when a reminder is due
 //
 // Needs: a KV namespace bound as DJ, a secret VAPID_JWK (made by make-keys.html),
 // a variable VAPID_SUBJECT (mailto:your-email), and a cron trigger "* * * * *".
 // Optional, for Smart add: either an AI binding named AI (Cloudflare's own AI, no outside account),
 // or a secret ANTHROPIC_API_KEY for Claude (and, if you like, a variable SMART_MODEL).
+// Optional, for Find a photo: a secret SERPAPI_KEY from serpapi.com.
 // Both apps share this one setup. With neither, /parse and /shop answer "not set up" and the app quietly uses its built-in parser.
 
 const CORS = {
@@ -34,6 +39,10 @@ export default {
     if (!body || typeof body !== 'object' || Array.isArray(body)) return reply({ error: 'Bad JSON' }, 400);
     if (url.pathname === '/parse') return parseTasks(body, env, request);
     if (url.pathname === '/shop') return parseShopping(body, env, request);
+    if (url.pathname === '/hear') return hear(body, env, request);
+    if (url.pathname === '/photo') return findPhotos(body, env, request);
+    if (url.pathname === '/basket/send') return basketSend(body, env, request);
+    if (url.pathname === '/basket/take') return basketTake(body, env);
     if (url.pathname === '/sync') return sync(body, env);
     if (url.pathname === '/due') return due(body, env);
     if (url.pathname === '/unsubscribe') return unsubscribe(body, env);
@@ -114,10 +123,12 @@ const TASK_SCHEMA = {
   required: ['tasks'],
   additionalProperties: false
 };
+// One model for both apps. Tested on Egyptian Arabic: as good as its bigger brother gpt-oss-120b, in 1 to 3 seconds instead of 6 to 20.
+const SMART_AI = { model: '@cf/openai/gpt-oss-20b', max_tokens: 3000, reasoning_effort: 'low' };
 const SMART_RULES = [
   'You turn one spoken or typed sentence into a to-do list for a personal planner app.',
   'The sentence may hold one task or several. Return every task as its own item, in the order said.',
-  'Use the person\'s own language for "title". Sentence case: capitalise only the first word and proper names, never every word. Keep names capitalised as the person wrote them (Omar, Sara, Hana). Keep the key detail (what, who, where), for example "Email the boss about the report", not "Email". Drop only filler like "remind me to", "I want you to", "and then", "maybe".',
+  'Write every new "title" in natural English. When the sentence is in Arabic, translate it, and write names of people and places in Latin letters: "أكلم سارة" is "Call Sara". Sentence case: capitalise only the first word and proper names, never every word. Keep names capitalised as the person wrote them (Omar, Sara, Hana). Keep the key detail (what, who, where), for example "Email the boss about the report", not "Email". Drop only filler like "remind me to", "I want you to", "and then", "maybe".',
   '"date" is YYYY-MM-DD, worked out from the current date and weekday given by the user. A weekday name, with or without "this" or "next" ("Thursday", "this Thursday", "next Thursday"), always means the nearest coming occurrence of that day, never today unless said "today" and never the week after. Example: if today is Tuesday 2026-12-01, "next Thursday" is 2026-12-03. Only skip a week when they say "the week after next", "in two weeks" or "Thursday next week". Look the date up in the list given. If no day is said for a task, or the day is vague ("some day", "sometime", "one day"), use "" (empty).',
   'A day or time said once can apply to the tasks that follow it when the sentence clearly groups them (for example "tomorrow gym at 6pm and call mom at 8" means both are tomorrow). A time belongs only to the task in the same clause: in "buy bread at 10 and call mom", mom gets no time. Never copy a time to a task that has none.',
   '"time" is 24-hour HH:MM. When the person gives a clock time with no am/pm (like "6:30" or "at 6") and the task is for today (or no day is said), pick the NEXT moment the clock will show that time after the current time: at 17:30, "6:30" means 18:30; at 08:00, "6:30" means 18:30 (the 06:30 has passed); at 05:00, "6:30" means 06:30; at 23:00, "7" means 07:00 tomorrow, so set date to tomorrow. When the task is for a later day with no am/pm, 1 to 6 means afternoon or evening ("tomorrow at 6:20" is 18:20, "Monday at 3" is 15:00) and 7 to 11 means morning, unless the sentence says otherwise. An explicit am/pm, "morning", "evening" or "tonight" always wins. For social or leisure events (cinema, movie, dinner, party, drinks, concert), a bare hour from 1 to 11 with no am/pm means evening: "cinema at 7" is 19:00. "morning" 09:00, "afternoon" 14:00, "evening" 18:00, "tonight" 20:00. If no time is said, use "". Never invent a time.',
@@ -130,17 +141,19 @@ const SMART_RULES = [
   'Deleting a task: when the person cancels, deletes or removes one of the open tasks ("cancel the gym", "delete pick up mom", "forget the dentist"), return that task with "editOf" set to its id, its own title, and "remove" true. Use "remove" true only for that, and only for a task in the list. For every other task "remove" is false.',
   'Finishing a task: when the person says they already did one of the open tasks ("I washed the car", "I called mom", "done with the report", "finished the gym", "I paid the bill"), return that task with "editOf" set to its id, its own title, and "done" true. Match by meaning: "washed the car" matches the open task "Wash the car". Use "done" true only for a task in the list that the person says is finished. A plain new request ("wash the car tomorrow") is a new task, not done. For every other task "done" is false.',
   'Priority of an open task: the list shows each task priority. "Raise", "increase" or "make it urgent or important" moves it up (low to normal, normal to high). "Lower", "reduce" or "no rush" moves it down (high to normal, normal to low). Return that task with "editOf", its own title, and the new "priority". When the sentence says nothing about priority, repeat the priority shown in the list.',
-  'If the sentence holds no task at all, return an empty list.'
+  'If the sentence holds no task at all, return an empty list.',
+  'Egyptian Arabic is common. "النهاردة" is today, "بكرة" tomorrow, "بعد بكرة" the day after tomorrow, "الحد" Sunday, "الاتنين" Monday, "التلات" Tuesday, "الأربع" Wednesday, "الخميس" Thursday, "الجمعة" Friday, "السبت" Saturday; but "الساعة اتنين" is 2 o\'clock. "كل يوم حد" is weekly, "كل يوم" alone is daily. "الصبح" is morning, "العصر" afternoon, "بالليل" evening; "ونص" adds 30 minutes, "وربع" 15, "إلا ربع" takes 15 away. "فكرني" is filler. "العربية" is the car, "غدا" lunch ("غدا مع عمر" is "Lunch with Omar"), "عشا" dinner. "خلاص", "عملت", "رحت" or "كلمت" about an open task means "done"; "الغي" or "شيل" means "remove"; "خلي" or "أجل" changes it, and a bare hour then stays in the same half of the day as the old time. "ضروري" is high and "مش مستعجل" is low priority, still a new task.',
+  'Arabic sentences often hold English words and brands, in Latin letters or written as they sound: "ميتنج" is meeting, "ريفريشر" is air freshener, "جليد" next to a freshener is the brand Glade. "اسمها", "نوعها" and "ريحة" tell the kind or scent of the thing before them, never a task of its own: "فكرني أجيب الريفريشر بتاع جليد اسمها تلج" is one task, "Buy Glade air freshener, Ice".'
 ].join('\n');
 
 // Daily allowance per phone (its private code), or per network address when there is no code.
 // Returns null when today's is used up, else a function that gives this turn back (for when the AI fails).
-async function takeTurn(body, env, request) {
+async function takeTurn(body, env, request, kind, limit) {
   const who = goodCode(body.code) ? String(body.code) : 'ip-' + (request.headers.get('CF-Connecting-IP') || 'unknown');
   const day = new Date().toISOString().slice(0, 10);
-  const rlKey = 'rl:' + who + ':' + day;
+  const rlKey = 'rl:' + (kind ? kind + ':' : '') + who + ':' + day;
   const used = parseInt(await env.DJ.get(rlKey), 10) || 0;
-  if (used >= SMART_DAILY_LIMIT) return null;
+  if (used >= (limit || SMART_DAILY_LIMIT)) return null;
   await env.DJ.put(rlKey, String(used + 1), { expirationTtl: 2 * 86400 });
   return async function () {
     try { await env.DJ.put(rlKey, String(used), { expirationTtl: 2 * 86400 }); } catch (e) {}
@@ -165,7 +178,7 @@ async function parseTasks(body, env, request) {
     return '- id ' + String(o.id) + ': ' + String(o.title || '').replace(/\s+/g, ' ').slice(0, 120) + when + ' [priority: ' + oldPriority(o) + ']';
   });
   const question = 'Current local date and time: ' + now + ' (' + weekday + '), time zone ' + tz + '.\n\nDates for the next week (use these for weekday names):\n' + upcomingDays(now) + (openLines.length ? '\n\nOpen tasks (you may edit one of these):\n' + openLines.join('\n') : '') + '\n\nSentence:\n' + text;
-  const data = await askAI(env, question, SMART_RULES, TASK_SCHEMA);
+  const data = await askAI(env, question, SMART_RULES, TASK_SCHEMA, Object.assign({}, SMART_AI, env.AI_MODEL ? { model: env.AI_MODEL } : {}));
   if (!data || data.error) {
     await giveBack();
     return reply({ error: (data && data.error) || 'bad_output' }, (data && data.status) || 502);
@@ -184,9 +197,14 @@ async function parseTasks(body, env, request) {
       repeat: ['daily', 'weekdays', 'weekly', 'biweekly', 'monthly'].indexOf(t.repeat) >= 0 ? t.repeat : ''
     };
   }).filter(function (t) { return t.title && !((t.remove || t.done) && !t.editOf); });   // a delete or "done" with no matching open task is dropped, never added
-  out.forEach(function (t) { t.title = stripTime(t.title, !!t.time); t.title = t.title.charAt(0).toUpperCase() + t.title.slice(1); });
+  out.forEach(function (t) { t.title = stripTime(t.title, !!t.time); if (t.repeat) t.title = t.title.replace(/(\S)\s+every\s+(?:single\s+)?(?:day|week|month|\w+day)\s*$/i, '$1'); t.title = t.title.charAt(0).toUpperCase() + t.title.slice(1); });
   fixNames(out, text);
-  fixClockTimes(out, text, now);
+  const oldDates = {};   // "move Thursday's meeting to 5" names the day it already has
+  openTasks.forEach(function (o) { if (realDate(o.date)) oldDates[String(o.id)] = o.date; });
+  fixDays(out, text, now, oldDates);
+  const oldTimes = {};   // "move the gym to 7" means the 7 nearest to the time it had
+  openTasks.forEach(function (o) { if (/^([01]\d|2[0-3]):[0-5]\d$/.test(o.time)) oldTimes[String(o.id)] = o; });
+  fixClockTimes(out, text, now, oldTimes);
   // Edits: keep the task's own title when the AI only added the time to it ("Pick up mom at 6").
   // An "edit" that changes nothing is shown as a new task instead, so a real request is never silently lost;
   // the person can tap the x on it in the confirm sheet.
@@ -243,14 +261,15 @@ const SHOP_SCHEMA = {
   required: ['items'],
   additionalProperties: false
 };
+// It uses the same model as Smart add for tasks (SMART_AI). A variable SHOP_MODEL picks another.
 const SHOP_RULES = [
   'You turn one spoken sentence into items for a personal shopping list app. The sentence comes from speech recognition, so it may lack commas and hold filler words.',
   'Return every thing to buy as its own item, in the order said. "milk eggs and bread" is three items. Keep one product whole: "salt and vinegar chips", "mac and cheese", "peanut butter" and "olive oil" are one item each.',
   'When the person corrects themselves ("two, no, three cartons of milk", "actually skip the bread"), return only what they ended up with.',
-  '"name" is only the product, in the person\'s own language and script, with no amount, price, day or filler like "I need to buy". Sentence case: "Oat milk". Never translate it. Keep the details that say which one to buy (brand, size, color, flavor).',
+  '"name" is only the product, in natural English, with no amount, price, day or filler like "I need to buy". Sentence case: "Oat milk". When the sentence is in Arabic, translate it: "لبن" is "Milk", "عيش" is "Bread", "جبنة رومي" is "Roumy cheese". Write brands and names in Latin letters. Keep the details that say which one to buy (brand, size, color, flavor).',
   '"qty" is how much, short: "2", "12", "1.5 kg", "3 bottles". "A dozen eggs" is "12". Use digits. Use "" when no amount is said; "a" or "some" is no amount. Never invent one.',
   '"price" is the price of one, as a number, only when the person says it; else 0.',
-  '"note" is a short extra remark that does not belong in the name ("for Omar\'s birthday", "from the bakery"); else "".',
+  '"note" is a short extra remark, also in English, that does not belong in the name ("for Omar\'s birthday", "from the bakery"); else "".',
   '"date" is YYYY-MM-DD, the day to buy it, looked up in the list of dates given. A weekday name, with or without "this" or "next", means its nearest coming date. Use "" when no day is said. A day said once applies to the things grouped with it ("tomorrow milk and eggs" means both). "time" is 24-hour HH:MM, or "" when no time is said. Never invent a day or a time.',
   '"repeat" is "" unless they say daily, weekly, every Friday (weekly, with "date" on that day), every two weeks (biweekly) or monthly.',
   '"priority" is "high" for urgent, asap or "I ran out"; "low" for no rush or whenever; else "normal". For "change" items use "" unless the sentence changes it.',
@@ -261,7 +280,9 @@ const SHOP_RULES = [
   'If nothing in the sentence is about shopping, return an empty list.',
   'Every product said must come back once: a sentence can both add new things and tick off or remove old ones. An amount, day, repeat or price belongs only to the product it was said with, unless a day clearly covers the whole list.',
   'Example with "id a1: Butter" on the list: "a kilo of onions for monday and i already got the butter" gives two items: "add" Onions, qty "1 kg", date of Monday; and "bought" with id "a1", qty "", date "".',
-  'Example: "we need jam a dozen oranges and tea every month" gives three items: Jam with qty "" and repeat "", Oranges with qty "12" and repeat "", Tea with qty "" and repeat "monthly". No day was said, so every date is "".'
+  'Example: "we need jam a dozen oranges and tea every month" gives three items: Jam with qty "" and repeat "", Oranges with qty "12" and repeat "", Tea with qty "" and repeat "monthly". No day was said, so every date is "".',
+  'Egyptian Arabic is common: "نص" is 0.5, "ربع" 0.25, "دستة" 12 (never 6), "بمية" price 100, "بمتين" price 200, "بخمسين" price 50; "بكرة" is tomorrow; "جبت" or "اشتريت" means "bought" when the thing is on the list; "شيل" or "مش عايزة" means "remove"; "نفسي في" means "wish"; "ضروري" is high and "مش مستعجلة" is low priority, still an item to add. "ة" and "ه", and "أ" and "ا", are the same letter when matching.',
+  'Arabic sentences often hold English words and brands, in Latin letters or written as they sound: "ريفريشر" is refresher, "شاور جل" shower gel, "بيرسيل" Persil, and "جليد" next to a freshener is the brand Glade. A "refresher" for the home is an air freshener, group home. "فكرني أجيب" (remind me to get) is filler: act "add", never "wish". "اسمها", "نوعها", "ريحة" and "طعم" tell the kind, scent or flavor of the product before them: put it in that product\'s name, never make it an item of its own and never leave it out. "فكرني أجيب الريفريشر بتاع جليد اسمها تلج" is one item: "add" "Glade air freshener, Ice", group home.'
 ].join('\n');
 
 // "By June" means the next June, also when the AI picks one that has passed.
@@ -288,7 +309,7 @@ async function parseShopping(body, env, request) {
     (open.length ? '\n\nOn the list now:\n' + open.map(function (o) {
       return '- id ' + o.id + ': ' + line(o.name, 80) + (o.qty ? ', amount ' + line(o.qty, 20) : '') + (o.date ? ', for ' + line(o.date, 10) : '');
     }).join('\n') : '') + '\n\nSentence:\n' + text;
-  const data = await askAI(env, question, SHOP_RULES, SHOP_SCHEMA);
+  const data = await askAI(env, question, SHOP_RULES, SHOP_SCHEMA, Object.assign({}, SMART_AI, env.SHOP_MODEL ? { model: env.SHOP_MODEL } : {}));
   if (!data || data.error) {
     await giveBack();
     return reply({ error: (data && data.error) || 'bad_output' }, (data && data.status) || 502);
@@ -315,6 +336,8 @@ async function parseShopping(body, env, request) {
     else if (!item.id && item.act === 'change') item.act = 'add';   // a change to something unknown is simply new
     return item;
   }).filter(function (t) { return t.id || (t.title && (t.act === 'add' || t.act === 'wish')); });   // "bought" or "remove" without a match is dropped, never added
+  fixPrice(out, text);
+  fixDays(out, text, now);
   fixClockTimes(out, text, now);
   return reply({
     items: out.map(function (t) {
@@ -330,6 +353,8 @@ function oldPriority(o) { return ['low', 'normal', 'high'].indexOf(o && o.priori
 function newPriority(old, text) {
   const lvl = ['low', 'normal', 'high'];
   const i = lvl.indexOf(old);
+  if (/مش\s+(?:مستعجل|مهم|ضروري)/.test(text)) return 'low';
+  if (/ضروري|مستعجل|مهم/.test(text)) return 'high';
   const named = /\bpriority\b[^.!?]*?\b(?:to|as)\s+(low|normal|high|urgent|important)\b/i.exec(text);
   if (named) return /^(low)$/i.test(named[1]) ? 'low' : /^(normal)$/i.test(named[1]) ? 'normal' : 'high';
   if (/\b(?:high|top)\s+priority\b|\b(?:make|mark|set)\s+(?:it|this|that)?\s*(?:as\s+)?(?:urgent|important|high)\b/i.test(text)) return 'high';
@@ -357,13 +382,48 @@ function fixNames(tasks, text) {
   });
 }
 
+// Round prices said in Arabic words ("بخمسمية جنيه" is 500): the AI sometimes misses a zero, so one single price is read here.
+const HUNDREDS = [['(?:مية|ميه|مئة)', 100], ['(?:ميتين|متين|مئتين)', 200], ['(?:تلتمي[ةه]|تلاتمي[ةه]|ثلاثمئة)', 300], ['(?:ربعمي[ةه]|أربعمي[ةه])', 400], ['(?:خمسمي[ةه])', 500], ['(?:ستمي[ةه])', 600], ['(?:سبعمي[ةه])', 700], ['(?:تمنمي[ةه]|تمانمي[ةه])', 800], ['(?:تسعمي[ةه])', 900]];
+function fixPrice(items, text) {
+  const priced = items.filter(function (t) { return t.price; });
+  if (priced.length !== 1 || (text.match(/جنيه/g) || []).length !== 1) return;
+  const hit = HUNDREDS.find(function (h) { return new RegExp('(?:^|\\s)ب?' + h[0] + '\\s+جنيه').test(text); });
+  if (hit && [0.01, 0.1, 10, 100].some(function (k) { return Math.abs(priced[0].price * k - hit[1]) < 0.001; })) priced[0].price = hit[1];   // only a wrong number of zeros
+}
+
+// The days of the week, as they are said. In Arabic some are also numbers ("الساعة اتنين", "تلات علب"), so those need "يوم" in front.
+const DAY_WORDS = [
+  /\bsundays?\b|يوم\s+(?:ال)?حد(?![\u0621-\u064A])/i, /\bmondays?\b|يوم\s+(?:ال)?[اإ]?تنين(?![\u0621-\u064A])/i, /\btuesdays?\b|يوم\s+(?:ال)?(?:تلات|ثلاثاء|تلاتاء)(?![\u0621-\u064A])/i,
+  /\bwednesdays?\b|يوم\s+(?:ال)?[أا]ربع(?:اء|ا)?(?![\u0621-\u064A])/i, /\bthursdays?\b|(?:يوم\s+(?:ال)?|ال)خميس(?![\u0621-\u064A])/i, /\bfridays?\b|(?:يوم\s+(?:ال)?|ال)جمع[ةه](?![\u0621-\u064A])/i,
+  /\bsaturdays?\b|(?:يوم\s+(?:ال)?|ال)سبت(?![\u0621-\u064A])/i
+];
+// A single named day is looked up here in code, not by the AI: it always means the nearest one coming, never today.
+// "Every Sunday" ("كل يوم حد") is weekly, also when the AI reads "every day" in it.
+function fixDays(tasks, text, now, oldDates) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(now);
+  const said = DAY_WORDS.map(function (re, i) { return re.test(text) ? i : -1; }).filter(function (i) { return i >= 0; });
+  if (!m || !said.length) return;
+  const every = /\bevery\s+(?:single\s+)?\w+day\b/i.test(text.replace(/\bevery\s+(?:single\s+)?day\b/gi, '')) || /كل\s+(?:يوم\s+)?(?:ال)?(?:حد|[اإ]?تنين|تلات|ثلاثاء|[أا]ربع|خميس|جمع[ةه]|سبت)(?![\u0621-\u064A])/.test(text);
+  const daily = /\bevery\s+(?:single\s+)?day\b|\bdaily\b/i.test(text) || /كل\s+يوم(?!\s+(?:ال)?(?:حد|[اإ]?تنين|تلات|ثلاثاء|[أا]ربع|خميس|جمع[ةه]|سبت)(?![\u0621-\u064A]))/.test(text);
+  if (every && !daily) tasks.forEach(function (t) { if (t.repeat === 'daily') t.repeat = 'weekly'; });
+  // Another day in the same sentence, or a week skipped: that is left to the AI
+  if (said.length > 1 || daily || /\b(?:today|tonight|tomorrow|weeks?|weekend|months?|after|before)\b|\d(?:st|nd|rd|th)\b|النهارد[ةه]|بكر[ةه]|[أا]سبوع|شهر|بعد|قبل/i.test(text)) return;
+  const today = m[1] + '-' + m[2] + '-' + m[3], ahead = (said[0] - new Date(today + 'T00:00:00Z').getUTCDay() + 7) % 7 || 7;
+  tasks.forEach(function (t) {
+    const old = oldDates && t.editOf && oldDates[t.editOf];
+    if (old && new Date(old + 'T00:00:00Z').getUTCDay() === said[0]) { if (t.date) t.date = old; return; }
+    if (t.date || (tasks.length === 1 && !t.remove && !t.done)) t.date = addDays(today, ahead);
+  });
+}
+
 // Plain clock times ("6:30", "at 3") with no am/pm or part of the day are settled here in code, not by the AI:
 // for today it is the NEXT time the clock shows it, for a later day 1-6 is afternoon/evening and 7-11 is morning.
 // If the sentence says am/pm/morning/evening/etc. we trust the AI's reading.
-function fixClockTimes(tasks, text, now) {
+function fixClockTimes(tasks, text, now, oldTimes) {
   const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(now);
   if (!m) return;
   if (/\d\s*(a\.?m\.?|p\.?m\.?)(?![a-z])|\b(morning|noon|afternoon|evening|tonight|midnight)\b/i.test(text)) return;
+  if (/الصبح|صباح|الفجر|الضهر|الظهر|العصر|المغرب|بالليل|بليل|مساء/.test(text)) return;   // the same, said in Arabic
   if (/\b[01]\d:[0-5]\d\b|\b2[0-3]:[0-5]\d\b/.test(text)) return;   // typed in 24-hour style, like 08:00 or 18:30
   const today = m[1] + '-' + m[2] + '-' + m[3], nowMin = +m[4] * 60 + +m[5];
   tasks.forEach(function (t) {
@@ -376,6 +436,11 @@ function fixClockTimes(tasks, text, now) {
     if (/\b(cinema|movie|dinner|party|concert|drinks|date|wedding|game)\b/i.test(t.title) && h >= 1 && h <= 11) {
       t.time = ('0' + (h + 12)).slice(-2) + ':' + ('0' + mi).slice(-2);
       return;
+    }
+    const old = oldTimes && t.editOf && oldTimes[t.editOf];
+    if (old && h >= 1 && h <= 12) {   // of the two times this can be, the one nearest to the old time, if it is still ahead
+      const was = +old.time.slice(0, 2) * 60 + +old.time.slice(3), am = (h % 12) * 60 + mi, pick = Math.abs(am + 720 - was) <= Math.abs(am - was) ? am + 720 : am, day = t.date || old.date || today;
+      if (day > today || (day === today && pick > nowMin)) { t.time = ('0' + Math.floor(pick / 60)).slice(-2) + ':' + ('0' + mi).slice(-2); return; }
     }
     if (h < 1 || h > 11) return;   // 12 and 13+ are left alone; only 1 to 11 can mean two times of day
     const date = t.date || today;
@@ -426,9 +491,81 @@ function upcomingDays(now) {
   return lines.join('\n');
 }
 
+// ---------- Listening: a short recording in, the words out ----------
+// The recording is a small WAV file in base64. It is passed to Cloudflare's own speech model and not kept.
+const MAX_AUDIO = 1500000;   // about 35 seconds of 16 kHz sound
+const HEAR_MODEL = '@cf/openai/whisper-large-v3-turbo';
+async function hear(body, env, request) {
+  if (!env.AI) return reply({ error: 'not_set_up' }, 503);
+  const audio = String(body.audio || '');
+  if (audio.length < 1000 || audio.length > MAX_AUDIO || !/^[A-Za-z0-9+/]+=*$/.test(audio)) return reply({ error: 'No sound' }, 400);
+  const giveBack = await takeTurn(body, env, request);
+  if (!giveBack) return reply({ error: 'limit' }, 429);
+  const listen = async function (language) {
+    const out = await env.AI.run(HEAR_MODEL, Object.assign({ audio: audio, vad_filter: true, condition_on_previous_text: false }, language ? { language: language } : {}));
+    return { text: String((out && out.text) || '').replace(/\s+/g, ' ').trim().slice(0, 600), language: String((out && out.transcription_info && out.transcription_info.language) || '').slice(0, 12) };
+  };
+  try {
+    let got = await listen(body.language === 'ar' || body.language === 'en' ? body.language : '');   // a language only when the person chose one
+    // Only Arabic and English are spoken here. A short Arabic sentence can be mistaken for Persian or Urdu, so another language gets a second try.
+    if (got.text && got.language && !/^(ar|en)/i.test(got.language)) got = await listen(/[\u0600-\u06FF]/.test(got.text) ? 'ar' : 'en');
+    // With no speech in it, the model can answer with a line it knows from video subtitles.
+    if (/نانسي قنقر|اشتركوا في القناة|^thank(s| you) for watching[.!]*$/i.test(got.text)) got.text = '';
+    return reply(got);
+  } catch (e) {
+    await giveBack();
+    return reply({ error: 'upstream_ai' }, 502);
+  }
+}
+
+// ---------- Find a photo: an item's name in, a few small pictures out ----------
+// SerpApi runs the image search. The pictures are fetched here and sent as data, so the app can save the chosen one. Nothing is kept.
+const PHOTO_DAILY_LIMIT = 40;
+const MAX_PICTURE = 300000;
+const PICTURE_HOSTS = /^(serpapi\.com|[a-z0-9-]+\.gstatic\.com|imgs\.search\.brave\.com)$/;
+async function findPhotos(body, env, request) {
+  if (!env.SERPAPI_KEY) return reply({ error: 'not_set_up' }, 503);
+  const q = String(body.q || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!q) return reply({ error: 'No text' }, 400);
+  const giveBack = await takeTurn(body, env, request, 'photo', PHOTO_DAILY_LIMIT);
+  if (!giveBack) return reply({ error: 'limit' }, 429);
+  try {
+    const ask = new URLSearchParams({ engine: env.PHOTO_ENGINE || 'google_images', q: q, safe: 'active', api_key: env.SERPAPI_KEY });
+    if (!env.PHOTO_ENGINE) { ask.set('gl', 'eg'); ask.set('hl', /[\u0600-\u06FF]/.test(q) ? 'ar' : 'en'); }
+    const res = await fetch('https://serpapi.com/search.json?' + ask, { signal: AbortSignal.timeout(15000) });
+    const data = await res.json();
+    if (res.status === 429) { await giveBack(); return /run out/i.test(String(data.error)) ? reply({ error: 'month_used_up' }, 402) : reply({ error: 'limit' }, 429); }
+    if (!res.ok) throw new Error('search ' + res.status);
+    const hits = (Array.isArray(data.images_results) ? data.images_results : []).slice(0, 9);
+    const photos = (await Promise.all(hits.map(smallPicture))).filter(Boolean).slice(0, 6);
+    return reply({ photos: photos });
+  } catch (e) {
+    await giveBack();
+    return reply({ error: 'search_failed' }, 502);
+  }
+}
+async function smallPicture(hit) {
+  try {
+    const thumb = typeof hit.thumbnail === 'string' ? hit.thumbnail : (hit.thumbnail && hit.thumbnail.src) || '';
+    const title = String(hit.title || '').slice(0, 80);
+    if (/^data:image\/(jpeg|png|webp);base64,/.test(thumb)) return thumb.length < MAX_PICTURE * 1.4 ? { src: thumb, title: title } : null;
+    const url = new URL(thumb);
+    if (url.protocol !== 'https:' || !PICTURE_HOSTS.test(url.hostname)) return null;
+    const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+    const type = (res.headers.get('content-type') || '').split(';')[0].trim();
+    if (!res.ok || !/^image\/(jpeg|png|webp)$/.test(type)) return null;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (!bytes.length || bytes.length > MAX_PICTURE) return null;
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    return { src: 'data:' + type + ';base64,' + btoa(text), title: title };
+  } catch (e) { return null; }
+}
+
 // Claude when its key is set (best quality); otherwise Cloudflare's own AI, which needs no outside account.
-function askAI(env, question, rules, schema) {
-  return env.ANTHROPIC_API_KEY ? askClaude(env, question, rules, schema) : askWorkersAI(env, question, rules, schema);
+// options: a model, max_tokens and reasoning_effort for Cloudflare's AI, when the usual ones don't fit.
+function askAI(env, question, rules, schema, options) {
+  return env.ANTHROPIC_API_KEY ? askClaude(env, question, rules, schema) : askWorkersAI(env, question, rules, schema, options);
 }
 
 // Claude (Opus 5.5 unless SMART_MODEL says otherwise). Returns the parsed object, or { error, status }.
@@ -462,16 +599,26 @@ async function askClaude(env, question, rules, schema) {
 }
 
 // Cloudflare Workers AI (needs an AI binding named AI). Its JSON mode returns the parsed object under "response".
-async function askWorkersAI(env, question, rules, schema) {
+// Now and then an answer comes back garbled (brackets inside a value, or half finished); it gets one more try.
+async function askWorkersAI(env, question, rules, schema, options) {
+  const first = await askOnce(env, question, rules, schema, options);
+  return first.error === 'bad_output' || (!first.error && garbled(first)) ? askOnce(env, question, rules, schema, options) : first;
+}
+function garbled(data) {
+  const list = data.tasks || data.items;
+  return !Array.isArray(list) || list.some(function (t) { return !t || Object.keys(t).some(function (k) { return typeof t[k] === 'string' && /[{}\[\]]/.test(t[k]); }); });
+}
+async function askOnce(env, question, rules, schema, options) {
   let out;
   try {
-    out = await env.AI.run(env.AI_MODEL || '@cf/mistralai/mistral-small-3.1-24b-instruct', {
+    out = await env.AI.run((options && options.model) || env.AI_MODEL || '@cf/mistralai/mistral-small-3.1-24b-instruct', Object.assign({
       messages: [{ role: 'system', content: rules }, { role: 'user', content: question }],
       response_format: { type: 'json_schema', json_schema: schema },
-      max_tokens: 1500
-    });
+      max_tokens: (options && options.max_tokens) || 1500
+    }, options && options.reasoning_effort ? { reasoning_effort: options.reasoning_effort } : {}));
   } catch (e) { return { error: 'upstream_ai', status: 502 }; }
-  const data = out && out.response;
+  const choice = out && out.choices && out.choices[0];   // some models answer in this shape
+  const data = out && (out.response || (choice && choice.message && choice.message.content));
   if (data && typeof data === 'object') return data;
   try { return JSON.parse(String(data || '')); } catch (e) { return { error: 'bad_output', status: 502 }; }
 }
@@ -592,6 +739,40 @@ function publicKey(env) {
   out.set(b64uToBytes(j.x), 1);
   out.set(b64uToBytes(j.y), 33);
   return b64u(out);
+}
+
+
+// ---------- From Daily Joy to Basket Joy ----------
+// The two apps can't see each other on a phone, so the things to buy wait here until Basket Joy confirms that it has them, 30 days at most.
+// Whoever knows the pairing code can read and add, so it is long and random, and made on the phone.
+const BASKET_DAILY_LIMIT = 60;
+const BASKET_FULL = 100;
+function pairKey(code) { return typeof code === 'string' && /^[a-z0-9]{20}$/.test(code) ? 'basket:' + code : ''; }
+function goodId(id) { return typeof id === 'string' && /^[A-Za-z0-9_-]{8,40}$/.test(id); }
+async function basketSend(body, env, request) {
+  const key = pairKey(body.to);
+  const items = (Array.isArray(body.items) ? body.items : []).filter(function (t) { return typeof t === 'string'; }).slice(0, 50)
+    .map(function (t) { return t.replace(/\s+/g, ' ').trim().slice(0, 120); }).filter(Boolean);
+  if (!key || !goodId(body.id) || !items.length) return reply({ error: 'Bad request' }, 400);
+  const waiting = (await env.DJ.get(key, 'json')) || [];
+  if (waiting.some(function (b) { return b.id === body.id; })) return reply({ ok: true });
+  if (waiting.reduce(function (n, b) { return n + b.items.length; }, 0) + items.length > BASKET_FULL) return reply({ error: 'full' }, 507);
+  if (!await takeTurn({ code: body.to }, env, request, 'basket', BASKET_DAILY_LIMIT)) return reply({ error: 'limit' }, 429);
+  waiting.push({ id: body.id, items: items });
+  await env.DJ.put(key, JSON.stringify(waiting), { expirationTtl: 30 * 86400 });
+  return reply({ ok: true });
+}
+// got: the ids that are safely on the phone. Those are deleted, the rest is given.
+async function basketTake(body, env) {
+  const key = pairKey(body.code);
+  if (!key) return reply({ error: 'Bad request' }, 400);
+  const got = (Array.isArray(body.got) ? body.got : []).slice(0, 50), waiting = (await env.DJ.get(key, 'json')) || [];
+  const left = waiting.filter(function (b) { return got.indexOf(b.id) < 0; });
+  if (left.length < waiting.length) {
+    if (left.length) await env.DJ.put(key, JSON.stringify(left), { expirationTtl: 30 * 86400 });
+    else await env.DJ.delete(key);
+  }
+  return reply({ batches: left });
 }
 
 // ---------- Helpers ----------
