@@ -94,7 +94,7 @@ A printable version of these steps is in [docs/Daily-Joy-iPhone-Install-Guide.pd
 | Move a task to Someday | Tap the task, then **More options** > **Move to Someday**. |
 | Change the colours or the text size | Menu > Themes and text size. |
 | Pick the day fast | Tap the add box, then **Tonight** (11:00 pm), **Tomorrow** or **Weekend**, then type the task. Change your weekend days in Settings > More settings > Weekend days. |
-| Add steps to a task | Tap the task, open **More options**, then type a step under **Checklist** and tap **Add**. Tap the circle to tick a step off. |
+| Add steps to a task | Tap the task, open **More options**, then type a step under **Checklist** and tap **Add**. Tap the circle to tick a step off, tap its words to change them, or tap ✕ to remove it. |
 | Focus on one task | Tap the task, then **More options** > **Focus timer**, pick the minutes and tap **Start**. |
 | See how a habit is going | Tap a repeating task, then **More options** > **Habit view**. |
 | See or share your month | Menu > **Monthly recap**. Use the arrows for other months and **Save / share picture** for an image. |
@@ -151,7 +151,7 @@ docs/                 install guide pictures and PDF
 
 - **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
 - **Import links from other tools:** `https://1811000.github.io/Daily-Joy/#import=<token>`, where `<token>` is the base64url (no padding) of the UTF-8 JSON array of tasks, for example `[{"Id":"ext-1","Title":"Dentist","Date":"2026-12-12","Time":"10:00"}]`. Fields: `Title` (required), `Date` (`YYYY-MM-DD`, default today), `Time` (`HH:MM`, 24h), `Category` (`general`, `work`, `home`, `health`, `shopping`, `learning` or `fun`), `Priority` (0 low, 1 normal, 2 high), `Notes`, `Done`, and `Id` (letters, digits, `-` and `_`, up to 64). A task whose `Id` is already on the phone is updated, not duplicated. The app's own links gzip the JSON first; the receiver spots the gzip header and accepts both. The app always asks before importing.
-- **Releasing an update:** change `VERSION` in `sw.js` and `APP_VERSION` in `app.js` to the same new name (for example `dailyjoy-v26cb` to `dailyjoy-v26cc`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
+- **Releasing an update:** change `VERSION` in `sw.js` and `APP_VERSION` in `app.js` to the same new name (for example `dailyjoy-v26cc` to `dailyjoy-v26cd`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
 - **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
 
 ---
