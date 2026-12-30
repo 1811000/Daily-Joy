@@ -9,7 +9,7 @@
 
   // Alerts when the app is closed. Fill these in after deploying push-server (see push-server\README.md).
   // PUSH_SERVER must also be set to the same address in sw.js.
-  var APP_VERSION = 'dailyjoy-v26ce';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
+  var APP_VERSION = 'dailyjoy-v26cf';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
   var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
   var VAPID_PUBLIC = 'BPUNVuOyD3rhnzWltsrevil4lK-XCImho4chO5_s5x09Hoa6nQ912ocNqgDUwv-nq02kIBVKrMMW9muxHi-Z-yI';
   var PUSHON = 'dailyjoy.push';
@@ -112,11 +112,34 @@
       return linkTag(p, 'tag t-link', '🔗 <span>' + esc(twin ? p.t.replace(/^https?:\/\/(www\.)?/i, '') : p.h) + '</span>');
     }).join('');
   }
+  // The one-tap buttons of a task or idea: call, WhatsApp and links (actions.js finds the numbers).
+  function wordsOf(t) { return [t.Title, t.Notes].concat((t.Items || []).filter(function (x) { return !x.D; }).map(function (x) { return x.T; })); }
+  function noLinks(s) { return splitLinks(s).map(function (p) { return p.u ? ' ' : p.t; }).join(''); }   // digits inside an address are not a phone number
+  function actPills(t) {
+    var html = '', A = window.DJActs, words = wordsOf(t);
+    if (A) {
+      var ph = A.phones(noLinks(words[0]) + '\n' + noLinks(words[1])).slice(0, 2);
+      ph.forEach(function (p) {
+        var many = ph.length > 1, num = '<span>' + esc(p.show) + '</span>';
+        html += '<a class="tag t-link t-call" href="tel:' + esc(p.tel) + '" draggable="false" aria-label="Call ' + esc(p.show) + '">📞 ' + (many ? num : 'Call') + '</a>';
+        if (p.wa) html += '<a class="tag t-link t-wa" href="https://wa.me/' + p.wa + '" target="_blank" rel="noopener noreferrer" draggable="false" aria-label="WhatsApp ' + esc(p.show) + '">💬 ' + (many && ph[1].wa ? num : 'WhatsApp') + '</a>';
+      });
+    }
+    var links = linkPills(words.join('\n')), spot = A && !/(?:maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google|google\.[a-z.]+\/maps|maps\.apple)/i.test(words.join(' ')) ? A.place(noLinks(words[0]).trim(), noLinks(words[1])) : '';   // a map link of your own is better than a search
+    if (spot) html += '<a class="tag t-link t-map" href="https://www.google.com/maps/search/?api=1&amp;query=' + esc(encodeURIComponent(spot)) + '" target="_blank" rel="noopener noreferrer" draggable="false" aria-label="Map: ' + esc(spot) + '">📍 <span>' + esc(spot) + '</span></a>';
+    return html + links;
+  }
   // The first line of the notes, without the addresses that get a button of their own.
   function noteLine(s) {
     var line = String(s || '').split('\n')[0], p = splitLinks(line);
     return p.some(function (x) { return x.u; }) ? p.map(function (x) { return x.u ? ' ' : x.t; }).join('').replace(/\s+/g, ' ').replace(/^[\s:\-–(]+|[\s:\-–(]+$/g, '').replace(/^[).,]+$/, '') : line;
   }
+  // A title or step for showing: without its addresses (they get a button), or the site's name when it is nothing but an address.
+  function tidy(s) {
+    var p = splitLinks(s).filter(function (x) { return x.u; });
+    return p.length ? noteLine(s) || p[0].h : String(s || '');
+  }
+  function linkIcon(s) { var p = splitLinks(s).filter(function (x) { return x.u; })[0]; return p ? linkTag(p, 'st-link', '🔗').replace('<a ', '<a aria-label="Open ' + esc(p.h) + '" ') : ''; }
   // A notes box can't hold links, so notes with a link are shown as text with real links on top of it.
   // Tapping a link opens it; tapping anywhere else brings the box back for typing.
   function noteLinks(ta) {
@@ -206,7 +229,7 @@
   function normItems(a) {
     if (!Array.isArray(a)) return [];
     return a.slice(0, 30).map(function (x) {
-      var tx = String((x && x.T) || '').trim().slice(0, 100);
+      var tx = String((x && x.T) || '').trim().slice(0, 400);
       return tx ? { T: tx, D: !!(x && x.D) } : null;
     }).filter(Boolean);
   }
@@ -217,7 +240,7 @@
       Series: sid,
       Repeat: sid && REPEAT[t.Repeat] ? t.Repeat : '',
       Id: (t.Id && /^[A-Za-z0-9_-]{1,64}$/.test(String(t.Id))) ? String(t.Id) : newId(),   // only safe characters: it goes into the page markup
-      Title: String(t.Title || '').trim().slice(0, 200) || 'Untitled',
+      Title: String(t.Title || '').trim().slice(0, 500) || 'Untitled',
       Notes: String(t.Notes || '').slice(0, 5000),
       Date: validDate(t.Date) ? t.Date : key(today()),
       Time: /^([01]\d|2[0-3]):[0-5]\d$/.test(t.Time || '') ? t.Time : '',
@@ -542,6 +565,18 @@
     });
   }
 
+  var stepsOpen = {};   // tasks whose checklist is unfolded in the list
+  function stepsBox(t) {
+    return '<div class="st-box">' + t.Items.map(function (x, i) {
+      return '<div class="st-row' + (x.D ? ' on' : '') + '"><button type="button" class="st-tick" data-i="' + i + '" aria-pressed="' + x.D + '"><span class="st-c">' + (x.D ? '✓' : '') + '</span><span class="st-t">' + esc(tidy(x.T)) + '</span></button>' + linkIcon(x.T) + '</div>';
+    }).join('') + '</div>';
+  }
+  function stepTap(id, i) {
+    var t = find(id), x = t && t.Items[i]; if (!x) return;
+    x.D = !x.D; save(); render();
+    if (x.D && navigator.vibrate) navigator.vibrate(12);
+    if (x.D && t.Items.every(function (y) { return y.D; })) say('All steps done! Tick the task when you’re ready ✨');
+  }
   function card(t) {
     var c = cat(t.Category), p = prio(t.Priority), meta = '', info = [];   // meta: coloured pills for what needs attention, info: one quiet line
     var isLate = !t.Done && t.Time && t.Date === key(today()) && t.Time < pad(new Date().getHours()) + ':' + pad(new Date().getMinutes());
@@ -554,7 +589,7 @@
     if (t.Priority === 0) info.push(p.name + ' priority');
     if (t.Items && t.Items.length) {
       var itDone = t.Items.filter(function (x) { return x.D; }).length;
-      info.push(itDone + '/' + t.Items.length + ' steps');
+      if (!t.Done) meta += '<button type="button" class="tag t-steps" aria-expanded="' + !!stepsOpen[t.Id] + '">☑️ ' + itDone + '/' + t.Items.length + ' steps <span aria-hidden="true">' + (stepsOpen[t.Id] ? '▴' : '▾') + '</span></button>';
     }
     if (t.Basket && !t.Done) info.push('In Basket Joy');
     if (!t.Done && !t.Basket && basketItems(t).length) {
@@ -563,13 +598,13 @@
     }
     if (t.Nag && !t.Done && t.Time) info.push('<span aria-label="Keeps reminding">🔔</span>');
     var note = noteLine(t.Notes);
-    if (!t.Done) meta += linkPills(t.Notes);
+    if (!t.Done) meta += actPills(t);
     return '<article class="task' + (t.Done ? ' done' : '') + '" data-id="' + t.Id + '" style="--cc:' + c.color + '">' +
       '<button type="button" class="check" aria-label="' + (t.Done ? 'Mark not done' : 'Mark done') + '"></button>' +
-      '<div class="t-body"><div class="t-title">' + esc(t.Title) + '</div>' +
+      '<div class="t-body"><div class="t-title">' + esc(tidy(t.Title)) + '</div>' +
       (note ? '<div class="t-notes">' + esc(note) + '</div>' : '') +
       '<div class="t-info">' + info.map(function (x) { return '<span>' + x + '</span>'; }).join('') + '</div>' +
-      (meta ? '<div class="t-meta">' + meta + '</div>' : '') + '</div>' +
+      (meta ? '<div class="t-meta">' + meta + '</div>' : '') + (stepsOpen[t.Id] && !t.Done && t.Items.length ? stepsBox(t) : '') + '</div>' +
       '<div class="badge' + (t.Photo && picUrl[t.Photo] ? ' photo' : '') + '" aria-hidden="true">' + picOf(t) + '</div></article>';
   }
 
@@ -633,6 +668,7 @@
   }
   // Adds a task (and, when a repeat is chosen, starts its series and creates the coming ones).
   function createTask(title, date, time, rule, prio, cat) {
+    title = String(title).replace(/^Http(?=s?:\/\/)/, 'http');   // the first letter was made a capital
     var t = normalize({ Title: title, Date: key(date), Time: time, Priority: prio === undefined ? newPrio : prio, Category: cat === undefined ? newCat : cat, Created: nowTicks() });
     if (rule && REPEAT[rule]) startSeries(t, rule);
     tasks.push(t);
@@ -925,9 +961,9 @@
     var msg;
     if (added.length === 1) {
       var a = added[0];
-      msg = 'Added ' + a.p.title + (a.time ? ' at ' + timeDisp(a.time) : '') + (a.rule ? ', ' + REPEAT[a.rule].say : ', ' + spokenDay(a.when)) + (a.prio === 2 ? ', high priority' : a.prio === 0 && a.p.priority === 0 ? ', low priority' : '') + '.';
+      msg = 'Added ' + tidy(a.p.title) + (a.time ? ' at ' + timeDisp(a.time) : '') + (a.rule ? ', ' + REPEAT[a.rule].say : ', ' + spokenDay(a.when)) + (a.prio === 2 ? ', high priority' : a.prio === 0 && a.p.priority === 0 ? ', low priority' : '') + '.';
     } else {
-      msg = 'Added ' + added.length + ' tasks: ' + added.map(function (a) { return a.p.title; }).join(', ') + '.';
+      msg = 'Added ' + added.length + ' tasks: ' + added.map(function (a) { return tidy(a.p.title); }).join(', ') + '.';
     }
     if (notes.length) say(msg + ' But ' + notes.join(', and ') + ' 🤔', null, 6000);
     else say(msg + ' ✅');
@@ -1255,7 +1291,7 @@
       html += '<p class="muted">Tap a task to bring it back. They are kept for ' + TRASH_DAYS + ' days.</p><div id="trOut">';
       list.slice(0, 60).forEach(function (r, i) {
         var c = cat(r.t.Category), n = Math.floor((now - r.at) / 864e5);
-        html += '<button type="button" class="sr-row" data-i="' + i + '" style="--cc:' + c.color + '"><span class="sr-t">' + (r.t.Done ? '✅' : c.emoji) + ' ' + esc(r.t.Title) + '</span><span class="sr-s">' + esc(friendly(parseKey(r.t.Date)) + (r.t.Time ? ' · ' + timeDisp(r.t.Time) : '') + ' · removed ' + (n < 1 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago')) + '</span></button>';
+        html += '<button type="button" class="sr-row" data-i="' + i + '" style="--cc:' + c.color + '"><span class="sr-t">' + (r.t.Done ? '✅' : c.emoji) + ' ' + esc(tidy(r.t.Title)) + '</span><span class="sr-s">' + esc(friendly(parseKey(r.t.Date)) + (r.t.Time ? ' · ' + timeDisp(r.t.Time) : '') + ' · removed ' + (n < 1 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago')) + '</span></button>';
       });
       html += '</div>' + (list.length > 60 ? '<p class="muted">…and ' + (list.length - 60) + ' more.</p>' : '');
     }
@@ -1283,7 +1319,7 @@
         b.onclick = function () {
           var rec = list[+b.dataset.i], t = rec && trashRestore(rec);
           if (rec) saveTrash(loadTrash().filter(function (r) { return !(r.t.Id === rec.t.Id && r.at === rec.at); }));
-          if (t) { fillRepeats(); save(); render(); say('Restored “' + truncate(t.Title, 22) + '” to ' + friendly(parseKey(t.Date)) + ' ♻️'); }
+          if (t) { fillRepeats(); save(); render(); say('Restored “' + truncate(tidy(t.Title), 22) + '” to ' + friendly(parseKey(t.Date)) + ' ♻️'); }
           trashSheet();
         };
       });
@@ -1313,13 +1349,13 @@
     var t = find(id); if (!t) return;
     if (wholeSeries && t.Series) {
       var sid = t.Series, from = t.Date;
-      withUndo('Stopped repeating “' + truncate(t.Title, 22) + '”', function () {
+      withUndo('Stopped repeating “' + truncate(tidy(t.Title), 22) + '”', function () {
         tasks = tasks.filter(function (x) { return x.Series !== sid || x.Date < from; });
         delete series[sid];
       });
       return;
     }
-    withUndo('Deleted “' + truncate(t.Title, 22) + '”', function () { tasks = tasks.filter(function (x) { return x.Id !== id; }); });
+    withUndo('Deleted “' + truncate(tidy(t.Title), 22) + '”', function () { tasks = tasks.filter(function (x) { return x.Id !== id; }); });
   }
   function deleteRepeatSheet(id) {
     var html = '<h2>Delete a repeating task</h2><div class="opts">' +
@@ -1359,7 +1395,7 @@
     late.forEach(function (t) {
       if (t.Date !== last) { last = t.Date; html += '<button type="button" class="section-h late-day" data-d="' + t.Date + '">' + esc(friendly(parseKey(t.Date))) + ' ›</button>'; }
       var c = cat(t.Category);
-      html += '<button type="button" class="sr-row" data-id="' + t.Id + '" style="--cc:' + c.color + '"><span class="sr-t">' + picMini(t) + ' ' + esc(t.Title) + '</span><span class="sr-s">' + esc((t.Time ? timeDisp(t.Time) + ' · ' : '') + 'Bring to today ☀️') + '</span></button>';
+      html += '<button type="button" class="sr-row" data-id="' + t.Id + '" style="--cc:' + c.color + '"><span class="sr-t">' + picMini(t) + ' ' + esc(tidy(t.Title)) + '</span><span class="sr-s">' + esc((t.Time ? timeDisp(t.Time) + ' · ' : '') + 'Bring to today ☀️') + '</span></button>';
     });
     html += '</div><div class="sheet-actions"><button type="button" class="btn primary" id="lateAll">Bring all ' + late.length + ' to today</button><button type="button" class="btn soft" id="lateClose">Close</button></div>';
     openSheet(html, function (s) {
@@ -2107,7 +2143,7 @@
     o = o || {};
     return {
       Id: (o.Id && /^[A-Za-z0-9_-]{1,64}$/.test(String(o.Id))) ? String(o.Id) : newId(),
-      Title: String(o.Title || '').trim().slice(0, 200) || 'Untitled',
+      Title: String(o.Title || '').trim().slice(0, 500) || 'Untitled',
       Category: cat(o.Category).key,
       Priority: [0, 1, 2].indexOf(+o.Priority) >= 0 ? +o.Priority : 1,
       Emoji: oneEmoji(o.Emoji), Photo: photoId(o.Photo),
@@ -2132,7 +2168,7 @@
     o = o || {};
     return {
       Id: (o.Id && /^[A-Za-z0-9_-]{1,64}$/.test(String(o.Id))) ? String(o.Id) : newId(),
-      Title: String(o.Title || '').trim().slice(0, 200) || 'Untitled',
+      Title: String(o.Title || '').trim().slice(0, 500) || 'Untitled',
       Category: cat(o.Category).key,
       Done: /^\d{4}-\d{2}-\d{2}$/.test(String(o.Done || '')) ? String(o.Done) : key(today())
     };
@@ -2224,7 +2260,7 @@
     var it = sdFind(id); if (!it) return;
     someday = someday.filter(function (x) { return x.Id !== id; }); saveSomeday();
     if ($('sdTitle')) somedaySheet('', true);
-    say('Deleted “' + truncate(it.Title, 22) + '”', function () {
+    say('Deleted “' + truncate(tidy(it.Title), 22) + '”', function () {
       someday.push(it); saveSomeday();
       if ($('sdTitle')) somedaySheet('Restored ↩️', true); else say('Restored ↩️');
     });
@@ -2254,11 +2290,11 @@
           var meta = [], free = !x.MaybeBy;
           if (x.Priority !== 1) meta.push(PRIOS[x.Priority].emoji + ' ' + PRIOS[x.Priority].name);
           if (x.MaybeBy) meta.push('🗓️ maybe by ' + monthLabel(x.MaybeBy));
-          var links = linkPills(x.Notes);
+          var links = actPills(x);
           if (x.Notes && !links) meta.push('📝 note');
           return '<div class="sd-item' + (free ? ' sd-free' : '') + '" data-id="' + x.Id + '" style="--cc:' + c.color + '">' +
             '<button type="button" class="check" data-id="' + x.Id + '" data-a="done" aria-label="Mark done"></button>' +
-            '<div class="sd-body" data-id="' + x.Id + '" data-a="edit"><div class="t-title">' + picMini(x) + ' ' + esc(x.Title) + '</div>' +
+            '<div class="sd-body" data-id="' + x.Id + '" data-a="edit"><div class="t-title">' + picMini(x) + ' ' + esc(tidy(x.Title)) + '</div>' +
               (meta.length ? '<div class="muted sd-sub">' + esc(meta.join(' · ')) + '</div>' : '') + (links ? '<div class="t-meta">' + links + '</div>' : '') + '</div>' +
             (free ? '<span class="sd-grip" title="Drag to reorder" aria-label="Drag to reorder">⋮⋮</span>' : '') +
             '<button type="button" class="btn soft small sd-go" data-id="' + x.Id + '" data-a="plan">Do it on…</button></div>';
@@ -2266,12 +2302,12 @@
     }).join('');
     var doneHtml = somedayDone.length ? '<details class="sd-done" id="sdDoneDet"' + (doneOpen ? ' open' : '') + '><summary>✅ Dreams done · ' + somedayDone.length + '</summary>' +
       somedayDone.slice().reverse().slice(0, 30).map(function (d) {
-        return '<div class="sd-donerow">' + cat(d.Category).emoji + ' ' + esc(d.Title) + ' <span class="muted">· ' + esc(friendly(parseKey(d.Done))) + '</span></div>';
+        return '<div class="sd-donerow">' + cat(d.Category).emoji + ' ' + esc(tidy(d.Title)) + ' <span class="muted">· ' + esc(friendly(parseKey(d.Done))) + '</span></div>';
       }).join('') + '</details>' : '';
     var html = '<h2>💭 Someday</h2>' +
       '<p class="muted">Things you’ll do one day. They stay out of your daily plan until you pick a day.</p>' +
       '<div class="sd-msg" id="sdMsg"' + (msg ? '' : ' hidden') + '>' + esc(msg || '') + '</div>' +
-      '<input class="field" id="sdTitle" maxlength="200" placeholder="Add something for one day…" aria-label="New idea">' +
+      '<input class="field" id="sdTitle" maxlength="500" placeholder="Add something for one day…" aria-label="New idea">' +
       '<div class="row sd-add"><label class="sd-lab">Category<select class="field" id="sdCat">' +
         CATS.map(function (c) { return '<option value="' + c.key + '">' + c.emoji + ' ' + c.name + '</option>'; }).join('') + '</select></label>' +
         '<label class="sd-lab">Maybe by (optional)' + monthSelect('sdMonth', keep ? keep.m : '') + '</label></div>' +
@@ -2427,7 +2463,7 @@
   function somedayPlanSheet(id) {
     var it = sdFind(id); if (!it) { somedaySheet(); return; }
     var tk = key(today()), tmk = key(addDays(today(), 1));
-    var html = '<h2>📅 Do it on…</h2><p class="muted"><b>' + esc(it.Title) + '</b></p>' +
+    var html = '<h2>📅 Do it on…</h2><p class="muted"><b>' + esc(tidy(it.Title)) + '</b></p>' +
       '<div class="seg"><button type="button" data-v="' + tk + '">☀️ Today</button>' +
         '<button type="button" data-v="' + tmk + '">🌅 Tomorrow</button></div>' +
       '<h3>Or pick a day</h3><input class="field" type="date" id="sdDate" min="' + tk + '" value="' + tmk + '" aria-label="Day">' +
@@ -2449,7 +2485,7 @@
     var it = sdFind(id); if (!it) { somedaySheet(); return; }
     var d = { Category: it.Category, Priority: it.Priority };
     var html = '<h2>Edit idea</h2>' +
-      '<input class="field" id="sdeTitle" maxlength="200" value="' + esc(it.Title) + '" aria-label="Title">' +
+      '<input class="field" id="sdeTitle" maxlength="500" value="' + esc(it.Title) + '" aria-label="Title">' +
       '<h3>Category</h3><div class="seg" id="sdeCat">' +
         CATS.map(function (c) { return '<button type="button" data-v="' + c.key + '" style="--sc:' + c.color + '">' + c.emoji + ' ' + c.name + '</button>'; }).join('') + '</div>' +
       '<h3>Priority</h3><div class="seg" id="sdePrio">' +
@@ -2516,7 +2552,7 @@
   function addSomedayFromText(si) {
     var it = normSomeday({ Title: si.title, Category: guessCat(si.title) || 'general', MaybeBy: si.maybe, Order: nextOrder() });
     someday.push(it); saveSomeday();
-    say('Saved for someday ✨ ' + truncate(it.Title, 30) + (it.MaybeBy ? ' · maybe by ' + monthLabel(it.MaybeBy) : ''), function () {
+    say('Saved for someday ✨ ' + truncate(tidy(it.Title), 30) + (it.MaybeBy ? ' · maybe by ' + monthLabel(it.MaybeBy) : ''), function () {
       someday = someday.filter(function (x) { return x.Id !== it.Id; }); saveSomeday(); say('Undone ↩️');
     });
   }
@@ -2658,7 +2694,7 @@
         var c = cat(t.Category), bits = [];
         if (t.Time) bits.push(timeDisp(t.Time));
         if (t.Repeat && REPEAT[t.Repeat]) bits.push('🔁 ' + REPEAT[t.Repeat].name);
-        html += '<button type="button" class="sr-row" data-id="' + esc(String(t.Id)) + '" style="--cc:' + c.color + '"><span class="sr-t">' + picMini(t) + ' ' + esc(t.Title) + '</span>' +
+        html += '<button type="button" class="sr-row" data-id="' + esc(String(t.Id)) + '" style="--cc:' + c.color + '"><span class="sr-t">' + picMini(t) + ' ' + esc(tidy(t.Title)) + '</span>' +
           (bits.length ? '<span class="sr-s">' + esc(bits.join(' · ')) + '</span>' : '') + '</button>';
       });
       if (list.length > shown.length) html += '<p class="muted">…and ' + (list.length - shown.length) + ' more further ahead.</p>';
@@ -2765,13 +2801,35 @@
     fillRepeats();
   }
 
+  // Do it again: a fresh copy of a task (notes, picture and checklist included) on another day. The first one stays as it is.
+  function againSheet(id) {
+    var t = find(id); if (!t) return;
+    var tk = key(today()), tmk = key(addDays(today(), 1));
+    openSheet('<h2>' + (t.Done ? '↻ Do it again' : '📋 Copy to another day') + '</h2><p class="muted"><b>' + esc(tidy(t.Title)) + '</b></p>' +
+      '<div class="seg"><button type="button" data-v="' + tk + '">☀️ Today</button><button type="button" data-v="' + tmk + '">🌅 Tomorrow</button></div>' +
+      '<h3>Or pick a day</h3><input class="field" type="date" id="agDate" min="' + tk + '" value="' + key(addDays(today(), 7)) + '" aria-label="Day">' +
+      '<div class="sheet-actions"><button type="button" class="btn soft" id="agBack">‹ Back</button><button type="button" class="btn primary" id="agGo">Add to that day</button></div>', function (s) {
+      function go(dk) {
+        if (!validDate(dk) || dk < tk) { $('agDate').focus(); return; }
+        var now = new Date(), past = dk === tk && t.Time && t.Time <= pad(now.getHours()) + ':' + pad(now.getMinutes());   // that time is over today: no alarm for it
+        var n = normalize({ Title: t.Title, Notes: t.Notes, Date: dk, Time: past ? '' : t.Time, Priority: t.Priority, Category: t.Category, Nag: !past && t.Nag, Emoji: t.Emoji, Photo: t.Photo,
+          Items: t.Items.map(function (x) { return { T: x.T, D: false }; }), Created: nowTicks() });
+        closeSheet();
+        withUndo('Added for ' + friendly(parseKey(dk)) + (past ? ', without a time' : '') + ' 📅', function () { tasks.push(n); });
+      }
+      s.querySelectorAll('.seg button').forEach(function (b) { b.onclick = function () { go(b.dataset.v); }; });
+      $('agGo').onclick = function () { go($('agDate').value); };
+      $('agBack').onclick = function () { editSheet(id); };
+    });
+  }
+
   function editSheet(id) {
     var t = find(id); if (!t) return;
     var d = { Date: t.Date, Time: t.Time, Priority: t.Priority, Category: t.Category, Repeat: t.Repeat, Top: t.Top, Nag: t.Nag, Emoji: t.Emoji, Photo: t.Photo,
       Items: (t.Items || []).map(function (x) { return { T: x.T, D: x.D }; }) };
     var tk = key(today()), tmk = key(addDays(today(), 1));
     var html = '<h2>Edit task</h2>' +
-      '<div class="e-top">' + picButton() + '<input class="field" id="eTitle" maxlength="200" value="' + esc(t.Title) + '" aria-label="Title"></div>' + picPanel() +
+      '<div class="e-top">' + picButton() + '<input class="field" id="eTitle" maxlength="500" value="' + esc(t.Title) + '" aria-label="Title"></div>' + picPanel() + '<div class="t-meta e-acts" id="eActs"></div>' +
       '<h3>When</h3><div class="day-step"><button type="button" id="ePrev" aria-label="Previous day">‹</button>' +
         '<div class="seg" id="eWhen"><button type="button" data-v="' + tk + '">☀️ Today</button>' +
         '<button type="button" data-v="' + tmk + '">🌅 Tomorrow</button></div>' +
@@ -2790,7 +2848,7 @@
         REPEAT_KEYS.map(function (k) { return '<button type="button" data-v="' + k + '">' + REPEAT[k].name + '</button>'; }).join('') + '</div>' +
       (t.Series ? '<p class="muted" id="eRepNote">Changes to the title, time, priority or category also apply to the next ones. Moving the date only moves this one.</p>' : '') +
       '<h3>☑️ Checklist</h3><div class="cl" id="eItems"></div>' +
-      '<div class="row cl-add"><input class="field" id="eItemNew" maxlength="100" placeholder="Add a step…" enterkeyhint="done" aria-label="New checklist step">' +
+      '<div class="row cl-add"><input class="field" id="eItemNew" maxlength="400" placeholder="Add a step or paste a list" enterkeyhint="done" aria-label="New checklist step">' +
         '<button type="button" class="btn soft small" id="eItemAdd" style="flex:0 0 auto">Add</button></div>' +
       '<h3>Notes</h3><textarea class="field" id="eNotes" placeholder="Anything to remember?">' + esc(t.Notes) + '</textarea>' +
       '<h3>Extras</h3><div class="seg" id="eFlags">' +
@@ -2803,7 +2861,9 @@
         (t.Series ? '<button type="button" id="eHabit">📅 Habit view</button>' : '') + '</div>' +
       (t.Done ? '' : '<button type="button" class="btn soft cal-btn" id="eBasket" data-id="' + t.Id + '">' + (t.Basket ? '🧺 Send to Basket Joy again' : '🧺 Send to Basket Joy') + '</button>') +
       (t.Done ? '' : '<button type="button" class="btn soft cal-btn" id="eSomeday">💭 Move to Someday</button>') +
+      (t.Done ? '' : '<button type="button" class="btn soft cal-btn" id="eAgain">📋 Copy to another day</button>') +
       '</details>' +
+      (t.Done ? '<button type="button" class="btn soft cal-btn" id="eAgain">↻ Do it again</button>' : '') +
       '<div class="sheet-actions"><button type="button" class="btn danger" id="eDel" aria-label="Delete">🗑️</button>' +
         '<button type="button" class="btn primary" id="eSave">Done</button></div>' +
       '<p class="muted auto-note">Changes save by themselves.</p>';
@@ -2819,7 +2879,10 @@
         if (d.Nag && d.Time) a.push('🔔 Reminding');
         $('eMoreTxt').textContent = a.length ? a.join(' · ') : 'Priority, repeat, checklist, notes';
       }
-      $('eNotes').oninput = moreText; noteLinks($('eNotes'));
+      function showActs() { $('eActs').innerHTML = actPills({ Title: $('eTitle').value, Notes: $('eNotes').value, Items: d.Items }); }
+      $('eNotes').oninput = function () { moreText(); showActs(); };
+      $('eTitle').addEventListener('input', showActs);
+      noteLinks($('eNotes')); showActs();
       var showPic = bindPic(d, $('eTitle'), function () { return d.Category; });
       function sync() {
         s.querySelectorAll('#eWhen button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === d.Date); });
@@ -2854,7 +2917,7 @@
         var box = $('eItems');
         box.innerHTML = d.Items.map(function (x, i) {
           return '<div class="cl-row' + (x.D ? ' on' : '') + '" data-i="' + i + '"><button type="button" class="cl-box" aria-label="Tick">' + (x.D ? '✓' : '') + '</button>' +
-            '<span class="cl-t" data-v="' + esc(x.T) + '"><textarea class="cl-in" rows="1" maxlength="100" enterkeyhint="done" autocomplete="off" aria-label="Step ' + (i + 1) + '">' + esc(x.T) + '</textarea></span><button type="button" class="cl-x" aria-label="Remove">✕</button></div>';
+            '<span class="cl-t" data-v="' + esc(x.T) + '"><textarea class="cl-in" rows="1" maxlength="400" enterkeyhint="done" autocomplete="off" aria-label="Step ' + (i + 1) + '">' + esc(x.T) + '</textarea></span><span class="cl-l">' + linkIcon(x.T) + '</span><button type="button" class="cl-x" aria-label="Remove">✕</button></div>';
         }).join('');
         box.querySelectorAll('.cl-row').forEach(function (r) {
           var i = +r.dataset.i;
@@ -2869,22 +2932,33 @@
             it.T = inp.value.trim() || old;
           };
           inp.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } };
-          inp.onblur = function () { inp.value = inp.parentNode.dataset.v = it.T; };
+          inp.onblur = function () { inp.value = inp.parentNode.dataset.v = it.T; r.querySelector('.cl-l').innerHTML = linkIcon(it.T); showActs(); };
         });
         $('eItemNew').disabled = $('eItemAdd').disabled = d.Items.length >= 30;
-        moreText();
+        moreText(); showActs();
       }
       function addItem() {
         var v = $('eItemNew').value.trim();
         if (!v || d.Items.length >= 30) return;
-        d.Items.push({ T: v.slice(0, 100), D: false }); $('eItemNew').value = ''; drawItems(); $('eItemNew').focus();
+        d.Items.push({ T: v.slice(0, 400), D: false }); $('eItemNew').value = ''; drawItems(); $('eItemNew').focus();
       }
       $('eItemAdd').onclick = addItem;
+      // Several lines pasted at once: each line becomes its own step.
+      $('eItemNew').onpaste = function (e) {
+        var text = e.clipboardData ? e.clipboardData.getData('text/plain') : '', got = window.DJActs ? DJActs.lines(text) : [];
+        if (got.length < 2) return;   // one line: an ordinary paste
+        e.preventDefault();
+        var room = 30 - d.Items.length, put = got.slice(0, room);
+        put.forEach(function (x) { d.Items.push({ T: x.T.slice(0, 400), D: x.D }); });
+        drawItems();
+        say(put.length < got.length ? 'Added ' + plural(put.length, 'step') + '. A checklist holds 30' : 'Added ' + plural(put.length, 'step') + ' ☑️', null, 4000);
+      };
       $('eItemNew').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); addItem(); } };
       drawItems();
       if ($('eFocus')) $('eFocus').onclick = function () { closeSheet(); setTimeout(function () { focusSheet(id); }, 350); };
       if ($('eHabit')) $('eHabit').onclick = function () { closeSheet(); setTimeout(function () { habitSheet(id); }, 350); };
       if ($('eBasket')) $('eBasket').onclick = function () { commit(true); basketTap(id); };
+      $('eAgain').onclick = function () { commit(true); sheetFlush = null; againSheet(id); };
       if ($('eSomeday')) $('eSomeday').onclick = function () {
         // Only this one (a repeating task keeps repeating). Title, category, priority and notes come along.
         var title = $('eTitle').value.trim() || t.Title;
@@ -2905,7 +2979,7 @@
       // What the form says now. Only what differs from `saved` is written, so a reminder snoozed meanwhile keeps its new time.
       function draft() {
         var items = d.Items.slice(), pend = $('eItemNew').value.trim();   // a step typed but not yet added still counts
-        if (pend && items.length < 30) items.push({ T: pend.slice(0, 100), D: false });
+        if (pend && items.length < 30) items.push({ T: pend.slice(0, 400), D: false });
         return { Title: $('eTitle').value.trim() || (saved ? saved.Title : t.Title), Notes: $('eNotes').value.replace(/\s+$/, ''),
           Date: d.Date, Time: d.Time, Priority: d.Priority, Category: d.Category, Repeat: d.Repeat,
           Top: !!d.Top, Nag: !!d.Nag && !!d.Time, Items: JSON.stringify(normItems(items)), Emoji: d.Emoji, Photo: d.Photo };
@@ -3128,9 +3202,9 @@
     if (!left.length) { skipped = {}; left = all; round = 'That was all of them, so here is the first one again.'; }
     var x = left[0], t = x.t, step = t.Items.filter(function (i) { return !i.D; })[0];
     var html = '<h2>🎯 What now?</h2><div class="big-card" style="--cc:' + cat(t.Category).color + '"><div class="big-pic">' + picOf(t) + '</div>' +
-      '<div class="big-title">' + esc(t.Title) + '</div><div class="big-why">' + esc(x.why) + '</div>' +
+      '<div class="big-title">' + esc(tidy(t.Title)) + '</div><div class="big-why">' + esc(x.why) + '</div>' +
       (step ? '<div class="big-step">Start with: <b>' + esc(step.T) + '</b></div>' : noteLine(t.Notes) ? '<div class="big-step">' + esc(truncate(noteLine(t.Notes), 90)) + '</div>' : '') +
-      (linkPills(t.Notes) ? '<div class="t-meta big-links">' + linkPills(t.Notes) + '</div>' : '') + '</div>' +
+      (actPills(t) ? '<div class="t-meta big-links">' + actPills(t) + '</div>' : '') + '</div>' +
       '<p class="muted now-note">' + (round || (all.length > 1 ? plural(all.length, 'task') + ' open' : 'This is the last one!')) + '</p>' +
       '<div class="big-acts"><button type="button" class="btn primary" id="nowDone">✓ Done</button>' +
       '<div class="row"><button type="button" class="btn soft" id="nowFocus">🍅 Focus on it</button>' + (all.length > 1 ? '<button type="button" class="btn soft" id="nowSkip">↻ Another one</button>' : '') + '</div></div>';
@@ -3175,7 +3249,7 @@
       var t = find(queue[0]), at = total - queue.length;
       var html = '<h2>🌙 Plan tomorrow</h2><div class="plan-bar" role="progressbar" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + at + '"><i style="width:' + Math.round(at / total * 100) + '%"></i></div>' +
         '<div class="plan-stage">' + (queue.length > 1 ? '<div class="big-card under" aria-hidden="true"></div>' : '') +
-        '<div class="big-card" id="planCard" style="--cc:' + cat(t.Category).color + '"><div class="big-pic">' + picOf(t) + '</div><div class="big-title">' + esc(t.Title) + '</div>' +
+        '<div class="big-card" id="planCard" style="--cc:' + cat(t.Category).color + '"><div class="big-pic">' + picOf(t) + '</div><div class="big-title">' + esc(tidy(t.Title)) + '</div>' +
         '<div class="big-why">' + esc(t.Date < key(today()) ? 'From ' + friendly(parseKey(t.Date)) : t.Time ? timeDisp(t.Time) + ' today' : cat(t.Category).name) + '</div><span class="plan-stamp" id="planStamp" aria-hidden="true"></span></div></div>' +
         '<div class="plan-acts">' + Object.keys(PLANWAYS).map(function (w) { var a = PLANWAYS[w]; return '<button type="button" class="plan-' + w + '" data-w="' + w + '"><i aria-hidden="true">' + a[1] + '</i>' + a[2] + '<small>swipe ' + a[0] + '</small></button>'; }).join('') + '</div>' +
         '<div class="row plan-more"><button type="button" class="btn ghost small" id="planBack"' + (back.length ? '' : ' disabled') + '>↩️ Undo</button>' +
@@ -3222,7 +3296,7 @@
     var said = [n.tomorrow ? n.tomorrow + ' to tomorrow' : '', n.someday ? n.someday + ' to Someday' : '', n.del ? n.del + ' gone' : '', n.done ? n.done + ' done' : ''].filter(Boolean).join(' · ');
     var html = '<h2>🌅 Tomorrow</h2><p class="muted">' + (said ? esc(said) + '. ' : '') + (list.length ? 'Tap up to 3 that matter most.' : 'Nothing planned yet. Sleep well!') + '</p>' +
       (list.length ? '<div class="plan-list">' + list.map(function (t) {
-        return '<button type="button" class="plan-row" data-id="' + t.Id + '" aria-pressed="' + t.Top + '" style="--cc:' + cat(t.Category).color + '"><span class="badge">' + picOf(t) + '</span><span class="plan-t">' + esc(t.Title) + (t.Time ? '<small>' + timeDisp(t.Time) + '</small>' : '') + '</span><span class="plan-pin" aria-hidden="true">📌</span></button>';
+        return '<button type="button" class="plan-row" data-id="' + t.Id + '" aria-pressed="' + t.Top + '" style="--cc:' + cat(t.Category).color + '"><span class="badge">' + picOf(t) + '</span><span class="plan-t">' + esc(tidy(t.Title)) + (t.Time ? '<small>' + timeDisp(t.Time) + '</small>' : '') + '</span><span class="plan-pin" aria-hidden="true">📌</span></button>';
       }).join('') + '</div>' : '<div class="now-free"><div class="pal-big">' + palDraw('sleepy') + '</div></div>') +
       '<div class="sheet-actions">' + (undo && said ? '<button type="button" class="btn soft" id="planUndo" style="flex:0 0 auto">↩️ Undo</button>' : '') + '<button type="button" class="btn primary" id="planOk">Good night 🌙</button></div>';
     openSheet(html, function (s) {
@@ -3680,9 +3754,9 @@
     var c = cat(t.Category), box = $('alarm');
     box.innerHTML = '<div class="alarm-card"><div class="alarm-bell" aria-hidden="true">⏰</div>' +
       '<div class="alarm-time">' + timeDisp(t.Time) + '</div>' +
-      '<div class="alarm-title">' + esc(t.Title) + '</div>' +
+      '<div class="alarm-title">' + esc(tidy(t.Title)) + '</div>' +
       (noteLine(t.Notes) ? '<div class="alarm-notes">' + esc(noteLine(t.Notes)) + '</div>' : '') +
-      (linkPills(t.Notes) ? '<div class="t-meta big-links">' + linkPills(t.Notes) + '</div>' : '') +
+      (actPills(t) ? '<div class="t-meta big-links">' + actPills(t) + '</div>' : '') +
       '<div class="alarm-cat" style="--tc:' + c.color + '">' + c.emoji + ' ' + c.name + '</div>' +
       '<div class="alarm-actions"><button type="button" class="btn primary" data-a="done">✅ Done</button>' +
       '<div class="alarm-snooze"><button type="button" class="btn soft" data-a="s10">💤 +10 min</button>' +
@@ -4116,7 +4190,7 @@
   }
   // One task line in the morning and evening cards
   function dayRow(t) {
-    return '<li style="--cc:' + cat(t.Category).color + '"><span>' + picMini(t) + ' ' + esc(t.Title) + (t.Priority === 2 ? ' 🔥' : '') + '</span>' + (t.Time ? '<b>' + esc(timeDisp(t.Time)) + '</b>' : '') + '</li>';
+    return '<li style="--cc:' + cat(t.Category).color + '"><span>' + picMini(t) + ' ' + esc(tidy(t.Title)) + (t.Priority === 2 ? ' 🔥' : '') + '</span>' + (t.Time ? '<b>' + esc(timeDisp(t.Time)) + '</b>' : '') + '</li>';
   }
   function briefSheet() {
     lsSet(BRIEFSHOWN, key(today()));
@@ -4207,7 +4281,7 @@
     while (pool.length && ideas.length < 3) ideas.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
     var html = '<h2>💭 From your Someday list</h2><p class="muted">Feel like doing one of these today?</p><div class="opts">' +
       ideas.map(function (it, i) {
-        return '<button type="button" class="opt" data-i="' + i + '"><span class="oe">' + cat(it.Category).emoji + '</span><span class="ol">' + esc(truncate(it.Title, 60)) + '</span></button>';
+        return '<button type="button" class="opt" data-i="' + i + '"><span class="oe">' + cat(it.Category).emoji + '</span><span class="ol">' + esc(truncate(tidy(it.Title), 60)) + '</span></button>';
       }).join('') +
       '<button type="button" class="opt" data-v="all"><span class="oe">📂</span><span class="ol">Open Someday</span></button>' +
       '<button type="button" class="opt" data-v="no"><span class="oe">👍</span><span class="ol">Not today</span></button></div>';
@@ -4304,7 +4378,7 @@
           upd(); focusIv = setInterval(upd, 500);
         });
       } else {
-        var h = '<h2>🍅 Focus timer</h2><p class="muted">' + esc(truncate(t.Title, 60)) + '</p>' +
+        var h = '<h2>🍅 Focus timer</h2><p class="muted">' + esc(truncate(tidy(t.Title), 60)) + '</p>' +
           '<h3>How long?</h3><div class="seg" id="fcMins">' +
           [15, 25, 45].map(function (m) { return '<button type="button" data-v="' + m + '">' + m + ' min</button>'; }).join('') + '</div>' +
           '<p class="muted">A chime rings when time is up, and you earn bonus XP.</p>' +
@@ -4352,7 +4426,7 @@
     var tail = past.slice();
     if (tail.length && !tail[tail.length - 1].Done && tail[tail.length - 1].Date === tk) tail.pop();   // today is still open
     for (var j = tail.length - 1; j >= 0 && tail[j].Done; j--) cur++;
-    var html = '<h2>📅 Habit view</h2><p class="muted">' + esc(truncate(t.Title, 60)) + (t.Repeat ? ' · 🔁 ' + REPEAT[t.Repeat].name : '') + '</p>' +
+    var html = '<h2>📅 Habit view</h2><p class="muted">' + esc(truncate(tidy(t.Title), 60)) + (t.Repeat ? ' · 🔁 ' + REPEAT[t.Repeat].name : '') + '</p>' +
       '<div class="habit"><div class="hb-head">' + hdr + '</div><div class="hb-grid">' + cells + '</div></div>' +
       '<p class="muted hb-key"><i class="hb done"></i> done &nbsp; <i class="hb miss"></i> missed &nbsp; <i class="hb none"></i> not planned</p>' +
       '<div class="recap-row"><span>🔥 Current streak: <b>' + plural(cur, 'time') + ' in a row</b></span>' +
@@ -4707,6 +4781,9 @@
     if (e.target.closest('a')) return;   // a link in the notes: the phone opens it
     if (e.target.closest('.check')) toggle(card.dataset.id, card);
     else if (e.target.closest('.t-basket')) basketTap(card.dataset.id);
+    else if (e.target.closest('.t-steps')) { stepsOpen[card.dataset.id] = !stepsOpen[card.dataset.id]; render(); }
+    else if (e.target.closest('.st-tick')) stepTap(card.dataset.id, +e.target.closest('.st-tick').dataset.i);
+    else if (e.target.closest('.st-box')) return;   // between two steps: not a tap on the task
     else editSheet(card.dataset.id);
   });
   document.querySelector('.filters').addEventListener('click', function (e) {
