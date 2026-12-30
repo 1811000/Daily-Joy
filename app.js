@@ -9,7 +9,7 @@
 
   // Alerts when the app is closed. Fill these in after deploying push-server (see push-server\README.md).
   // PUSH_SERVER must also be set to the same address in sw.js.
-  var APP_VERSION = 'dailyjoy-v26cg';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
+  var APP_VERSION = 'dailyjoy-v26ch';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
   var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
   var VAPID_PUBLIC = 'BPUNVuOyD3rhnzWltsrevil4lK-XCImho4chO5_s5x09Hoa6nQ912ocNqgDUwv-nq02kIBVKrMMW9muxHi-Z-yI';
   var PUSHON = 'dailyjoy.push';
@@ -608,9 +608,9 @@
       '<div class="badge' + (t.Photo && picUrl[t.Photo] ? ' photo' : '') + '" aria-hidden="true">' + picOf(t) + '</div></article>';
   }
 
-  function renderWeek() {
-    var dow = (view.getDay() + 1) % 7; // Saturday first
-    var first = addDays(view, -dow), tk = key(today()), vk = key(view), html = '';
+  function weekStart(d) { return addDays(d, -((d.getDay() + 1) % 7)); }   // Saturday first
+  function weekHtml(first, picked) {
+    var tk = key(today()), vk = key(picked), html = '';
     for (var i = 0; i < 7; i++) {
       var d = addDays(first, i), k = key(d), list = tasksOn(k);
       var allDone = list.length && list.every(function (t) { return t.Done; });
@@ -618,7 +618,40 @@
         '<span class="dw">' + WD[d.getDay()].slice(0, 2) + '</span><span class="dn">' + d.getDate() + '</span>' +
         (list.length ? '<span class="dot' + (allDone ? ' done' : '') + '"></span>' : '') + '</button>';
     }
-    $('days').innerHTML = html;
+    return html;
+  }
+  // The week strip: while it moves, the week before and the week after sit next to this one, so they slide in under the finger.
+  var weekAnim = null;
+  function weekStep() { return $('days').clientWidth + 10; }
+  function weekX() {   // how far the strip is from its place right now, also halfway through a slide
+    var m = /matrix\(([^)]+)\)/.exec(getComputedStyle($('days').firstChild).transform);
+    return m ? +m[1].split(',')[4] || 0 : 0;
+  }
+  function weekMove(x) {   // puts the strip at x, with its neighbours beside it
+    var track = $('days').firstChild;
+    if (track.children.length < 5) [-14, -7, 7, 14].forEach(function (n) {
+      var w = document.createElement('div');
+      w.className = 'wk side'; w.style.left = 'calc(' + n / 7 + ' * (100% + 10px))'; w.setAttribute('aria-hidden', 'true');
+      w.innerHTML = weekHtml(addDays(weekStart(view), n), addDays(view, n));
+      track.appendChild(w);
+    });
+    track.style.transform = 'translate3d(' + x + 'px,0,0)';
+  }
+  function weekStop() { if (weekAnim) { weekAnim.onfinish = null; weekAnim.cancel(); weekAnim = null; } }
+  function weekGlide(x, quick) {   // from x softly into place
+    var track = $('days').firstChild, max = weekStep();
+    function done() { weekAnim = null; track.style.transform = ''; Array.prototype.slice.call(track.children, 1).forEach(function (w) { w.remove(); }); }
+    weekStop();
+    if (reduced() || !track.animate || Math.abs(x) < 1) { done(); return; }
+    x = Math.max(-2 * max, Math.min(2 * max, x));   // two weeks fit on each side, for quick swipes one after another
+    weekMove(x); track.style.transform = '';
+    weekAnim = track.animate([{ transform: 'translate3d(' + x + 'px,0,0)' }, { transform: 'translate3d(0,0,0)' }], { duration: quick ? 320 : 420, easing: 'cubic-bezier(.32,.72,0,1)' });
+    weekAnim.onfinish = done;
+  }
+
+  function renderWeek() {
+    var first = weekStart(view), html = '<div class="wk-track"><div class="wk">' + weekHtml(first, view) + '</div></div>', box = $('days');
+    if (box._src !== html) { box._src = html; box.innerHTML = html; }   // unchanged: a week that is still sliding keeps sliding
     var a = addDays(first, 0), z = addDays(first, 6);
     $('jumpDate').value = key(view);
     $('weekMonth').textContent = a.getMonth() === z.getMonth() ? MON[a.getMonth()] + ' ' + a.getFullYear() : MON[a.getMonth()] + ' / ' + MON[z.getMonth()] + ' ' + z.getFullYear();
@@ -1425,18 +1458,19 @@
   }
 
   // Changing day slides the list in from the side you moved towards.
-  function setView(d) {
+  function setView(d, quick) {
     var moved = key(d) !== key(view), dir = d > view ? 1 : -1, box = $('days');
-    var from = moved && box.querySelector('.sel'), week = box.firstChild && box.firstChild.dataset.k, x = from ? from.offsetLeft : 0;
+    var same = key(weekStart(d)) === key(weekStart(view)), from = moved && box.querySelector('.wk .sel'), x = from ? from.offsetLeft : 0, at = moved && !same ? weekX() : 0;
+    if (!same) weekStop();
     view = d; catFilter = null; render();
     if (!moved) return;
-    var same = box.firstChild.dataset.k === week, pill = box.querySelector('.day-pill');
-    if (same && pill && pill.animate && !reduced())   // the white marker glides to the new day
+    var pill = box.querySelector('.day-pill');
+    if (!same) weekGlide(dir * weekStep() + at, quick);
+    else if (pill && pill.animate && !reduced())   // the white marker glides to the new day
       pill.animate([{ transform: 'translateX(' + (x - pill.parentNode.offsetLeft) + 'px)' }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.32,.72,0,1)' });
-    (same ? [$('list')] : [$('list'), box]).forEach(function (l) {
-      l.classList.remove('slide-r', 'slide-l'); void l.offsetWidth;
-      l.classList.add(dir > 0 ? 'slide-r' : 'slide-l');
-    });
+    var l = $('list');
+    l.classList.remove('slide-r', 'slide-l'); void l.offsetWidth;
+    l.classList.add(dir > 0 ? 'slide-r' : 'slide-l');
   }
 
   // Theme: applyTheme only shows it; setTheme also remembers the user's choice.
@@ -4759,37 +4793,49 @@
 
   // swipe the hero left/right to change day; swiping on the row of week days changes the whole week
   (function () {
-    var sx = 0, sy = 0, on = false, onWeek = false, dir = null, el = null, trail = [];
+    var sx = 0, sy = 0, on = false, onWeek = false, dir = null, el = null, trail = [], base = 0, slid = 0, lo = 0, hi = 0;
     var hero = document.querySelector('.hero');
     hero.addEventListener('touchstart', function (e) {
       var t = e.touches[0]; sx = t.clientX; sy = t.clientY; on = e.touches.length === 1; dir = null; trail = [];
-      onWeek = !!(e.target.closest && e.target.closest('.week'));
+      onWeek = !!(e.target.closest && e.target.closest('.week, .week-month'));
     }, { passive: true });
-    // The list (or the row of days) moves along with the finger.
+    // The list moves along with the finger; on the row of days the next or previous week comes in with it.
     hero.addEventListener('touchmove', function (e) {
       if (!on) return;
       var dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
       if (dir === null) {
         if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-        dir = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'h' : 'v';
-        if (dir === 'h' && !reduced()) { el = $(onWeek ? 'days' : 'list'); el.classList.remove('slide-r', 'slide-l'); el.style.transition = 'none'; }
+        dir = Math.abs(dx) > Math.abs(dy) * (onWeek ? 1 : 1.5) ? 'h' : 'v';
+        if (dir === 'h' && onWeek) { base = weekX() - (dx < 0 ? -10 : 10); lo = hi = 0; weekStop(); }   // caught in the middle of a slide: it goes on from there
+        else if (dir === 'h' && !reduced()) { el = $('list'); el.classList.remove('slide-r', 'slide-l'); el.style.transition = 'none'; }
       }
       if (dir !== 'h') return;
       trail.push({ x: dx, t: Date.now() }); if (trail.length > 12) trail.shift();
-      if (el) { el.style.transform = 'translateX(' + dx * .45 + 'px)'; el.style.opacity = String(Math.max(.35, 1 - Math.abs(dx) / 320)); }
+      if (onWeek) { var max = weekStep(); weekMove(Math.max(-1.5 * max, Math.min(1.5 * max, base + dx))); lo = Math.min(lo, dx); hi = Math.max(hi, dx); }
+      else if (el) { el.style.transform = 'translateX(' + dx * .45 + 'px)'; el.style.opacity = String(Math.max(.35, 1 - Math.abs(dx) / 320)); }
     }, { passive: true });
     function rest(back) {
       var l = el; el = null; if (!l) return;
       l.style.transition = back ? 'transform .32s cubic-bezier(.32,.72,0,1), opacity .2s' : ''; l.style.transform = ''; l.style.opacity = '';
       if (back) setTimeout(function () { if (l !== el) l.style.transition = ''; }, 340);
     }
-    hero.addEventListener('touchcancel', function () { on = false; rest(true); }, { passive: true });
+    hero.addEventListener('touchcancel', function () { if (on && onWeek && dir === 'h') weekGlide(weekX()); on = false; rest(true); }, { passive: true });
+    $('days').addEventListener('click', function (e) { if (Date.now() - slid < 350) e.stopImmediatePropagation(); }, true);   // the end of a slide is not a tap on a day
     hero.addEventListener('touchend', function (e) {
       if (!on) return; on = false;
       var t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+      if (onWeek) {
+        if (dir !== 'h') return;
+        slid = Date.now();
+        var sp = flickSpeed(trail), far = dx + sp * 160;   // where the finger would roll on to
+        if (Math.abs(far) > weekStep() * .33 && far * dx > 0 && (far < 0 ? hi < 25 : lo > -25)) setView(   // going there and back again is a change of mind
+          addDays(view, far < 0 ? 7 : -7), Math.abs(sp) > .5);
+        else weekGlide(weekX());
+        return;
+      }
       var v = flickSpeed(trail), go = Math.abs(dx) > Math.abs(dy) * 1.5 && ((Math.abs(dx) > 60 && v * dx >= -.3 * Math.abs(dx)) || (Math.abs(dx) > 28 && Math.abs(v) > .35 && v * dx > 0));
       rest(!go);
-      if (go) setView(addDays(view, (dx < 0 ? 1 : -1) * (onWeek ? 7 : 1)));
+      if (go) setView(addDays(view, dx < 0 ? 1 : -1));
     }, { passive: true });
   })();
 
