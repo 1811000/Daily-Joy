@@ -1212,3 +1212,25 @@ body:has(.big-card) .toast.show { transform: translate(-50%, 0); }
 .note-view { min-height: 84px; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; cursor: text; }
 .note-link { color: #2563eb; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 html[data-theme="dark"] .note-link { color: #8ab4ff; }
+html .t-map.t-map { --tc: #c2410c; }
+html .t-call.t-call, html .t-wa.t-wa { --tc: #0f8a5f; }
+.t-link { white-space: nowrap; }
+.e-acts { margin: 10px 0 0; }
+.e-acts:empty { display: none; }
+
+/* ---------- Steps ticked right in the list ---------- */
+.t-steps, html[data-text] .t-steps { min-height: 34px; padding: 0 12px; border-radius: 11px; --tc: #7c3aed; font-size: calc(13px * var(--fs)); }
+.st-box { margin-top: 8px; border-top: 1px solid var(--border); }
+.st-row { display: flex; align-items: center; gap: 6px; }
+.st-tick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 6px 0; border: 0; background: none; text-align: start; cursor: pointer; }
+.st-c { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--cc); display: grid; place-items: center; color: #fff; font-size: 13px; font-weight: 800; }
+.st-t { min-width: 0; font-size: calc(15px * var(--fs)); font-weight: 550; overflow-wrap: anywhere; }
+.st-row.on .st-c { background: #22c55e; border-color: #22c55e; }
+.st-row.on .st-t { color: var(--sub); text-decoration: line-through; }
+.task.done .st-box { display: none; }
+.st-link { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 11px; text-decoration: none; background: color-mix(in srgb, #2563eb 12%, transparent); }
+.cl-l { flex: none; }
+.cl-l:empty { display: none; }
+.cl-l .st-link { width: 36px; height: 36px; }
+.field::placeholder { text-overflow: ellipsis; }
+.field:placeholder-shown { text-overflow: ellipsis; }
