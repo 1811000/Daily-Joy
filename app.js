@@ -9,7 +9,7 @@
 
   // Alerts when the app is closed. Fill these in after deploying push-server (see push-server\README.md).
   // PUSH_SERVER must also be set to the same address in sw.js.
-  var APP_VERSION = 'dailyjoy-v26cc';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
+  var APP_VERSION = 'dailyjoy-v26cd';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
   var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
   var VAPID_PUBLIC = 'BPUNVuOyD3rhnzWltsrevil4lK-XCImho4chO5_s5x09Hoa6nQ912ocNqgDUwv-nq02kIBVKrMMW9muxHi-Z-yI';
   var PUSHON = 'dailyjoy.push';
@@ -2797,12 +2797,22 @@
         var box = $('eItems');
         box.innerHTML = d.Items.map(function (x, i) {
           return '<div class="cl-row' + (x.D ? ' on' : '') + '" data-i="' + i + '"><button type="button" class="cl-box" aria-label="Tick">' + (x.D ? '✓' : '') + '</button>' +
-            '<span class="cl-t">' + esc(x.T) + '</span><button type="button" class="cl-x" aria-label="Remove">✕</button></div>';
+            '<span class="cl-t" data-v="' + esc(x.T) + '"><textarea class="cl-in" rows="1" maxlength="100" enterkeyhint="done" autocomplete="off" aria-label="Step ' + (i + 1) + '">' + esc(x.T) + '</textarea></span><button type="button" class="cl-x" aria-label="Remove">✕</button></div>';
         }).join('');
         box.querySelectorAll('.cl-row').forEach(function (r) {
           var i = +r.dataset.i;
           r.querySelector('.cl-box').onclick = function () { d.Items[i].D = !d.Items[i].D; drawItems(); };
           r.querySelector('.cl-x').onclick = function () { d.Items.splice(i, 1); drawItems(); };
+          // Tap a step's words to change them. Left empty, the step keeps its old words (✕ removes a step).
+          var inp = r.querySelector('.cl-in'), old = d.Items[i].T, it = d.Items[i];
+          inp.onfocus = function () { old = it.T; };
+          inp.oninput = function () {
+            if (/[\r\n]/.test(inp.value)) inp.value = inp.value.replace(/[\r\n]+/g, ' ');
+            inp.parentNode.dataset.v = inp.value;   // the box grows with its words (see .cl-t in styles.css)
+            it.T = inp.value.trim() || old;
+          };
+          inp.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } };
+          inp.onblur = function () { inp.value = inp.parentNode.dataset.v = it.T; };
         });
         $('eItemNew').disabled = $('eItemAdd').disabled = d.Items.length >= 30;
         moreText();
