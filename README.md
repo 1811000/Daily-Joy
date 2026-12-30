@@ -89,7 +89,7 @@ A printable version of these steps is in [docs/Daily-Joy-iPhone-Install-Guide.pd
 | Find a task, note or idea | Menu > Search. Type a few letters. |
 | See your week | Menu > Weekly recap. |
 | Replay the tour | Menu > Welcome tour. |
-| Check the alarm sound | Menu > Test alarm sound. |
+| Choose or check the alarm sound | Menu > Reminders > Alarm sound. Tap one to hear it. |
 | Save an idea for one day | Say or type *"someday learn guitar"* (or *"one day visit Japan in March"*), or tap **Someday** in the bottom bar. |
 | Move a task to Someday | Tap the task, then **More options** > **Move to Someday**. |
 | Change the colours or the text size | Menu > Themes and text size. |
@@ -151,7 +151,7 @@ docs/                 install guide pictures and PDF
 
 - **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
 - **Import links from other tools:** `https://1811000.github.io/Daily-Joy/#import=<token>`, where `<token>` is the base64url (no padding) of the UTF-8 JSON array of tasks, for example `[{"Id":"ext-1","Title":"Dentist","Date":"2026-12-12","Time":"10:00"}]`. Fields: `Title` (required), `Date` (`YYYY-MM-DD`, default today), `Time` (`HH:MM`, 24h), `Category` (`general`, `work`, `home`, `health`, `shopping`, `learning` or `fun`), `Priority` (0 low, 1 normal, 2 high), `Notes`, `Done`, and `Id` (letters, digits, `-` and `_`, up to 64). A task whose `Id` is already on the phone is updated, not duplicated. The app's own links gzip the JSON first; the receiver spots the gzip header and accepts both. The app always asks before importing.
-- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26bz` to `dailyjoy-v26ca`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
+- **Releasing an update:** change `VERSION` in `sw.js` (for example `dailyjoy-v26ca` to `dailyjoy-v26cb`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
 - **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
 
 ---

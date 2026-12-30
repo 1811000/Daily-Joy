@@ -1366,7 +1366,7 @@
   function profileExport() {
     return { Id: 'dj-profile', Title: 'Daily Joy profile (level, badges, theme)', Notes: '', Date: key(today()), Time: '', Priority: 1, Done: true,
       Created: nowTicks(), Category: 'general',
-      Profile: { v: 1, game: game, palette: palSaved(), theme: savedTheme() || '', pal: palChoice(), wear: wear() } };
+      Profile: { v: 1, game: game, palette: palSaved(), theme: savedTheme() || '', pal: palChoice(), wear: wear(), chime: chimeNow().id } };
   }
   // The repeat recipes, so repeats keep going after an import on a new phone (task-shaped, like the profile).
   function seriesExport() {
@@ -1383,7 +1383,7 @@
   // Restores a profile from a backup. Progress is merged (never lowered); theme and companion are taken from the backup.
   // Returns a function that puts everything back as it was.
   function applyProfile(p) {
-    var before = { game: JSON.stringify(game), palette: lsGet(PALKEY_THEME), theme: lsGet(THEME), pal: lsGet(PALKEY), wear: lsGet(WEAR) };
+    var before = { game: JSON.stringify(game), palette: lsGet(PALKEY_THEME), theme: lsGet(THEME), pal: lsGet(PALKEY), wear: lsGet(WEAR), chime: lsGet(CHIME) };
     if (p.game && typeof p.game === 'object') {
       var g = normGame(p.game);
       ['xp', 'total', 'high', 'perfect'].forEach(function (f) { game[f] = Math.max(game[f], g[f]); });
@@ -1393,13 +1393,14 @@
     }
     if (PALETTES.some(function (x) { return x.id === p.palette; })) { lsSet(PALKEY_THEME, p.palette === 'candy' ? '' : p.palette); applyPalette(p.palette); }
     if (PALS.indexOf(p.pal) >= 0) lsSet(PALKEY, p.pal);
+    if (CHIMES.some(function (c) { return c.id === p.chime; })) { lsSet(CHIME, p.chime); chimeFresh(); }
     if (p.wear && typeof p.wear === 'object') lsSet(WEAR, JSON.stringify({ hat: String(p.wear.hat === undefined ? 'auto' : p.wear.hat).slice(0, 20), room: String(p.wear.room || 'auto').slice(0, 20) }));
     if (p.theme === 'light' || p.theme === 'dark') setTheme(p.theme);
     else { lsSet(THEME, ''); applyTheme(sysDark.matches ? 'dark' : 'light'); }
     render();
     return function () {
       game = normGame(JSON.parse(before.game)); saveGame();
-      lsSet(PALKEY_THEME, before.palette); lsSet(THEME, before.theme); lsSet(PALKEY, before.pal); lsSet(WEAR, before.wear || '');
+      lsSet(PALKEY_THEME, before.palette); lsSet(THEME, before.theme); lsSet(PALKEY, before.pal); lsSet(WEAR, before.wear || ''); lsSet(CHIME, before.chime); chimeFresh();
       applyPalette(palSaved()); applyTheme(savedTheme() || (sysDark.matches ? 'dark' : 'light'));
     };
   }
@@ -2485,7 +2486,7 @@
       case 'push': return [a, pushOn ? '🔔' : '🔕', 'Alerts when closed', pushOn ? 'On' : 'Off'];
       case 'brief': return [a, '☀️', 'Morning briefing', lsGet(BRIEF) ? timeDisp(lsGet(BRIEF)) : 'Off'];
       case 'wrap': return [a, '🌙', 'Evening wrap-up', lsGet(WRAP) ? timeDisp(lsGet(WRAP)) : 'Off'];
-      case 'testsound': return [a, '🔊', 'Test alarm sound', 'Plays a chime'];
+      case 'sound': return [a, '🎵', 'Alarm sound', chimeNow().n];
       case 'export': return [a, '📤', 'Export', 'Code, link or file'];
       case 'import': return [a, '📥', 'Import', 'Paste a code or pick a file'];
       case 'name': return [a, '👋', 'Your name', myName() || 'Not set'];
@@ -2631,7 +2632,7 @@
     if (a === 'search') { searchSheet(); return; }
     if (a === 'plan') { planSheet(); return; }
     if (a === 'basket') { basketConnect(); return; }
-    if (a === 'reminders') { groupSheet('🔔 Reminders', '', ['alarm', 'push', 'brief', 'wrap', 'testsound']); return; }
+    if (a === 'reminders') { groupSheet('🔔 Reminders', '', ['alarm', 'sound', 'push', 'brief', 'wrap']); return; }
     if (a === 'backup') { groupSheet('📦 Backup', 'Your tasks are saved on this device only. Use Export and Import to move them to another phone or to the Daily Joy PC app (its file is <b>%APPDATA%\\DailyTasks\\tasks.json</b>).', ['export', 'import']); return; }
     if (a === 'more') { groupSheet('⚙️ More settings', '', ['name', 'lang', 'weekend', 'tour']); return; }
     if (a === 'update') {
@@ -2648,11 +2649,7 @@
     }
     if (a === 'import') { importSheet(); return; }
     if (a === 'push') { if (pushOn) disablePush(); else enablePush(); closeSheet(); return; } // permission prompt must be inside the tap
-    if (a === 'testsound') {
-      unlockAudio.skipDance = true; unlockAudio(); unlockAudio.skipDance = false;
-      // we're inside a tap, so play for real right away; that also unlocks the element
-      if (webMode) { chime(); } else if (chimeEl) { useChime(); chimeEl.muted = false; chimeReady = true; chimeEl.currentTime = 0; var pp = chimeEl.play(); if (pp && pp.catch) pp.catch(webChime); } else webChime();
-      say((webMode ? 'web audio' : (navigator.audioSession ? 'player (no WebAudio)' : 'player, no audioSession')) + ' · if silent, turn the volume up 🔊'); closeSheet(); return; }
+    if (a === 'sound') { chimeSheet(); return; }
     closeSheet();
     setTimeout(function () {
       if (a === 'move') moveUnfinished();
@@ -3391,25 +3388,79 @@
   // The chime is a small generated WAV played through a normal <audio> element. On iPhone that plays
   // through the media channel (works with the silent switch on), unlike Web Audio, which gets muted.
   var chimeEl = null, chimeReady = false;
+  // The sounds to choose from. Each is a few notes: [start in s, pitch in Hz, loudness, pitch at the end (a slide)].
+  // tone is the instrument: [times the pitch, loudness, how fast it fades] for every part of the note.
+  var CHIME = 'dailyjoy.chime';
+  var CHIMES = [
+    { id: 'sparkle', n: 'Sparkle', e: '✨', secs: 1.5, gain: .45, tone: [[1, 1, 5]], notes: [[0, 880], [.16, 1108.7], [.32, 1318.5], [.48, 1760]] },
+    { id: 'musicbox', n: 'Music box', e: '🎠', secs: 1.9, tone: [[1, 1, 4.5], [3, .25, 9], [5.4, .12, 16]], notes: [[0, 1046.5], [.2, 1318.5], [.4, 1568], [.6, 1318.5], [.8, 2093], [1, 1568, .8]] },
+    { id: 'marimba', n: 'Marimba', e: '🪵', secs: 1.5, tone: [[1, 1, 9], [3.9, .3, 26], [9.2, .08, 50]], notes: [[0, 523.3], [.13, 659.3], [.26, 784], [.39, 1046.5], [.65, 784, .8], [.78, 1046.5]] },
+    { id: 'birds', n: 'Little birds', e: '🐤', secs: 1.7, tone: [[1, 1, 14], [2, .12, 20]], notes: [[0, 2300, .9, 3300], [.13, 2500, 1, 3500], [.26, 2300, .9, 3300], [.62, 3000, .8, 2200], [.78, 2900, .8, 2100], [1.1, 2400, 1, 3600], [1.23, 2600, 1, 3700]] },
+    { id: 'bubbles', n: 'Bubbles', e: '🫧', secs: 1.4, tone: [[1, 1, 17]], notes: [[0, 400, 1, 900], [.14, 560, .9, 1250], [.25, 480, 1, 1050], [.44, 700, .9, 1600], [.56, 520, 1, 1150], [.76, 640, .9, 1500], [.88, 860, 1, 1900]] },
+    { id: 'doorbell', n: 'Ding dong', e: '🔔', secs: 1.9, tone: [[1, 1, 2.8], [2, .4, 5], [3, .22, 8], [4.2, .1, 14]], notes: [[0, 659.3], [.55, 523.3]] },
+    { id: 'harp', n: 'Fairy harp', e: '🧚', secs: 1.9, tone: [[1, 1, 3.6], [2, .35, 6], [3, .12, 10]], notes: [[0, 523.3], [.08, 587.3], [.16, 659.3], [.24, 784], [.32, 880], [.4, 1046.5], [.48, 1174.7], [.56, 1318.5], [.64, 1568], [.76, 2093, 1.1]] },
+    { id: 'wakeup', n: 'Wake up!', e: '📣', secs: 1.7, tone: [[1, 1, 6], [2, .5, 6], [3, .4, 7], [4, .2, 9]], notes: [[0, 784], [.12, 784], [.24, 784], [.36, 1046.5, 1.1], [.8, 784], [.92, 784], [1.04, 1318.5, 1.1]] }
+  ];
+  function chimeNow() { var id = lsGet(CHIME); return CHIMES.filter(function (c) { return c.id === id; })[0] || CHIMES[0]; }
+  var CHIME_RATE = 22050, chimeMade = {};
+  function chimeSamples(c) {   // drawn once per sound, as numbers from -1 to 1
+    if (chimeMade[c.id]) return chimeMade[c.id];
+    var n = Math.floor(CHIME_RATE * c.secs), out = new Float32Array(n), peak = 0, i;
+    c.notes.forEach(function (q) {
+      var from = Math.floor(q[0] * CHIME_RATE), slide = q[3] ? (q[3] - q[1]) / .11 : 0, turn = 0;
+      for (var j = from; j < n; j++) {
+        var t = (j - from) / CHIME_RATE, s = 0;
+        c.tone.forEach(function (p) { if (q[1] * p[0] < 10000) s += p[1] * Math.sin(turn * p[0]) * Math.exp(-t * p[2]); });
+        out[j] += s * (q[2] || 1) * Math.min(1, t / (c.id === 'sparkle' ? .015 : .005));
+        turn += 2 * Math.PI * (q[1] + slide * Math.min(t, .11)) / CHIME_RATE;
+      }
+    });
+    for (i = 0; i < n; i++) peak = Math.max(peak, Math.abs(out[i]));
+    var gain = c.gain || .85 / peak, tail = CHIME_RATE * .06;
+    for (i = 0; i < n; i++) out[i] = Math.max(-1, Math.min(1, out[i] * gain)) * Math.min(1, (n - i) / tail);   // the end fades, so it never clicks
+    return (chimeMade[c.id] = out);
+  }
   function makeChimeUrl() {
-    var rate = 22050, secs = 1.5, n = Math.floor(rate * secs), notes = [880, 1108.7, 1318.5, 1760];
+    var data = chimeSamples(chimeNow()), rate = CHIME_RATE, n = data.length;
     var buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
     function str(o, s) { for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); }
     str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
     v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
     v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
     str(36, 'data'); v.setUint32(40, n * 2, true);
-    for (var i = 0; i < n; i++) {
-      var t = i / rate, s = 0;
-      notes.forEach(function (f, k) {
-        var lt = t - k * 0.16;
-        if (lt < 0) return;
-        var env = Math.min(1, lt / 0.015) * Math.exp(-lt * 5);
-        s += Math.sin(2 * Math.PI * f * lt) * env;
-      });
-      v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s * 0.45)) * 32767, true);
-    }
+    for (var i = 0; i < n; i++) v.setInt16(44 + i * 2, data[i] * 32767, true);
     return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  }
+  function chimeFresh() {   // another sound was picked: the player gets the new one the next time it rings
+    if (!chimeUrl) return;
+    var old = chimeUrl; chimeUrl = makeChimeUrl(); setTimeout(function () { URL.revokeObjectURL(old); }, 4000);
+  }
+  function playChimeNow() {   // must be called inside a tap: iOS only lets a tap start sound
+    unlockAudio.skipDance = true; unlockAudio(); unlockAudio.skipDance = false;
+    if (webMode) { chime(); return; }
+    if (!chimeEl) { webChime(); return; }
+    clearTimeout(releaseTimer); useChime(); chimeEl.muted = false; chimeReady = true; rewind();
+    var p = chimeEl.play(); if (p && p.catch) p.catch(webChime);
+  }
+  function chimeSheet() {
+    var html = '<h2>🎵 Alarm sound</h2><p class="muted">Tap one to hear it. It rings for reminders and the focus timer while Daily Joy is open. When the app is closed, the iPhone uses its own sound.</p><div class="opts" id="chimeList">' +
+      CHIMES.map(function (c) { return '<button type="button" class="opt" data-v="' + c.id + '"><span class="oe">' + c.e + '</span><span class="ol">' + c.n + '</span><span class="os"></span></button>'; }).join('') +
+      '</div><p class="muted">Can’t hear anything? Turn the volume up with the side buttons.</p><div class="sheet-actions"><button type="button" class="btn primary" id="chimeOk">Done</button></div>';
+    openSheet(html, function (s) {
+      function mark() {
+        var cur = chimeNow().id;
+        s.querySelectorAll('.opt').forEach(function (b) { var on = b.dataset.v === cur; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.querySelector('.os').textContent = on ? '✓ Chosen' : '▶ Listen'; });
+      }
+      s.querySelectorAll('.opt').forEach(function (b) {
+        b.onclick = function () {
+          lsSet(CHIME, b.dataset.v); mark();
+          chimeFresh();
+          playChimeNow();
+        };
+      });
+      $('chimeOk').onclick = closeSheet;
+      mark();
+    });
   }
   // iOS only lets a page make sound after a tap, so unlock audio on the first touch.
   var chimeUrl = null, silentUrl = null, unlocking = false;
@@ -3528,21 +3579,15 @@
       // so iOS drops the lock-screen media card.
       try { navigator.audioSession.type = 'playback'; } catch (e) {}
       clearTimeout(webChime.t);
-      webChime.t = setTimeout(function () { try { navigator.audioSession.type = 'auto'; } catch (e) {} }, 1700);
+      webChime.t = setTimeout(function () { try { navigator.audioSession.type = 'auto'; } catch (e) {} }, chimeNow().secs * 1000 + 200);
       // Pause the audio engine once the chime is done, so iOS can drop the lock-screen card.
       // The next chime (or a tap) resumes it.
       clearTimeout(webChime.s);
-      webChime.s = setTimeout(function () { try { if (audio && audio.state === 'running') audio.suspend(); } catch (e) {} }, 1800);
+      webChime.s = setTimeout(function () { try { if (audio && audio.state === 'running') audio.suspend(); } catch (e) {} }, chimeNow().secs * 1000 + 300);
     }
-    var notes = [880, 1108.7, 1318.5, 1760], t0 = audio.currentTime + 0.02;
-    notes.forEach(function (f, i) {
-      var o = audio.createOscillator(), g = audio.createGain(), st = t0 + i * 0.16;
-      o.type = 'sine'; o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, st);
-      g.gain.exponentialRampToValueAtTime(0.35, st + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, st + 0.7);
-      o.connect(g); g.connect(audio.destination); o.start(st); o.stop(st + 0.75);
-    });
+    try { if (webChime.now) webChime.now.stop(); } catch (e) {}   // a new one never plays over the last one
+    var data = chimeSamples(chimeNow()), clip = audio.createBuffer(1, data.length, CHIME_RATE), src = audio.createBufferSource();
+    clip.getChannelData(0).set(data); src.buffer = clip; src.connect(audio.destination); src.start(); webChime.now = src;
   }
   function ringAlarm() {
     chime();
