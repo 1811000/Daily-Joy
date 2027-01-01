@@ -25,8 +25,17 @@
     var hot = /(?:^|\s)(?:call|phone|ring|tel|hotline|number|dial|اتصل|كلم|رقم|تليفون|الخط الساخن)(?:\s*[:\-]|\s)(?:[^\d\n]{0,30}\s)?(1[5-9]\d{3})(?![\d\/:.-]\d|\d)/gi;
     while ((m = hot.exec(s))) add(m[1], m[1], '');
     // A line written by "Add number" is always a number, whatever the country: it is dialled as it is
-    if (!out.length) { m = /^Phone:[ \t]*(\+?[\d ().-]{3,24}\d|\d{3,4})(?=$| ·|\n)/m.exec(s); if (m) add(m[1], m[1].replace(/[^\d+]/g, ''), ''); }
+    if (!out.length) { m = /^Phone:[ \t]*((?:1[ -]?[0125])(?:[ -]?\d){8})(?!\d)/m.exec(s); if (m) { var g = m[1].replace(/\D/g, ''); add('0' + g, '+20' + g, '20' + g); return out; }   // a mobile without its first 0
+      m = /^Phone:[ \t]*(\+?[\d ().-]{3,24}\d|\d{3,4})(?=$| ·|\n)/m.exec(s); if (m) add(m[1], m[1].replace(/[^\d+]/g, ''), ''); }
     return out;
+  }
+
+  // An Egyptian number the way people write it, 010 1234 5678: a contact can be saved as +20 10…, or be filled in without its first 0.
+  function local(v) {
+    var n = latin(String(v || '')).replace(/[^\d+]/g, ''), m = /^(?:\+|00)?20?(0?1[0125]\d{8})$/.exec(n) || /^(1[0125]\d{8})$/.exec(n);
+    if (m) { n = m[1].replace(/^0?/, '0'); return n.slice(0, 3) + ' ' + n.slice(3, 7) + ' ' + n.slice(7); }
+    m = /^(?:\+|00)200?([2-9]\d{7,8})$/.exec(n);
+    return m ? '0' + m[1] : '';
   }
 
   // ---------- Places ----------
@@ -98,5 +107,5 @@
     return { name: any ? '' : name, word: any ? name : '', at: at };
   }
 
-  window.DJActs = { phones: phones, place: place, lines: lines, whom: whom };
+  window.DJActs = { phones: phones, place: place, lines: lines, whom: whom, local: local };
 })();

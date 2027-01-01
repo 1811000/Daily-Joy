@@ -9,7 +9,7 @@
 
   // Alerts when the app is closed. Fill these in after deploying push-server (see push-server\README.md).
   // PUSH_SERVER must also be set to the same address in sw.js.
-  var APP_VERSION = 'dailyjoy-v26cl';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
+  var APP_VERSION = 'dailyjoy-v26cm';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
   var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
   var VAPID_PUBLIC = 'BPUNVuOyD3rhnzWltsrevil4lK-XCImho4chO5_s5x09Hoa6nQ912ocNqgDUwv-nq02kIBVKrMMW9muxHi-Z-yI';
   var PUSHON = 'dailyjoy.push';
@@ -3024,7 +3024,10 @@
       '<div class="sheet-actions"><button type="button" class="btn soft" id="ctBack">' + (back ? '‹ Back' : 'Cancel') + '</button><button type="button" class="btn primary" id="ctSave">Save number</button></div>', function () {
       var tel = $('ctTel'), nm = $('ctName'), note = $('ctNote'), err = $('ctErr');
       function wrong(s) { err.textContent = s; err.hidden = !s; if (s) err.scrollIntoView({ block: 'nearest' }); }
-      tel.oninput = function () { wrong(''); };
+      var was = '';
+      function zero() { var z = DJActs.local(tel.value); if (z && z.replace(/ /g, '') !== tel.value.replace(/[^\d+]/g, '')) tel.value = z; }   // the first 0 comes back
+      tel.oninput = function () { wrong(''); if (Math.abs(tel.value.length - was.length) > 1) zero(); was = tel.value; };   // filled in at once, not typed
+      tel.onchange = zero;
       // With the keyboard open, a tap first closes it and the window moves from under the finger, so the tap can get lost.
       // These buttons act as soon as the finger lifts.
       function press(b, run) {
@@ -3050,6 +3053,7 @@
         }).catch(function () { if ($('ctNote')) note.textContent = 'The contacts did not open. You can type the number.'; });
       };
       function keep() {
+        zero();
         var x = find(id), v = tel.value.replace(/[^\d+]/g, ''), p = DJActs.phones('call ' + tel.value.replace(/[()]/g, ' ').trim().replace(/^(?:\+|00)20[\s-]*0?\s*(?=\d)/, '+20 '))[0]; if (!x) { closeSheet(); return; }
         if (!p && /^1[0125]\d{8}$/.test(v)) p = { show: '0' + v };   // an Egyptian mobile saved without its first 0
         if (!p && /^(?=.{3,16}$)\+?\d+$/.test(v)) p = { show: v };
