@@ -74,5 +74,27 @@
     }).filter(function (x) { return x.T; });
   }
 
-  window.DJActs = { phones: phones, place: place, lines: lines };
+  // ---------- Who to call ----------
+  // "Call Mona about the car": {name: 'Mona', …}. "Call someone" has no name yet: {name: '', word: 'someone', at: 5}. null when it is not about calling a person.
+  var CALL = /(?:^|[\s,.:;!\-–،(])(?:(?:call|dial|whatsapp)(?:\s+back)?(?=$|[\s,.!?:])|(?:ا|أ|إ)?تصل(?:ي)?(?=$|[\s:])|(?:ا|أ)?كلم(?:ي)?(?=$|[\s:])|(?:رن|رني)\s+على(?=$|\s))[\s:]*/i;
+  var NOTCALL = /^(?:of|off|with|it|in|for|log|logs|sheet|meeting|notes|list|time|recording|cent(?:er|re)|quality|status|web|group|backup|update)(?=$|[\s,.!?])/i;
+  var STOP = /\s*(?:[,،.;:!?؟(\n–\/]|\s-\s|\s(?:about|to|at|for|re|regarding|on|in|and|when|before|after|by|from|if|tomorrow|today|tonight|now|back|again|this|next|sunday|monday|tuesday|wednesday|thursday|friday|saturday|عشان|علشان|بخصوص|بكرة|بكره|النهاردة|الساعة|يوم|و)(?=$|\s)).*$/i;
+  function whom(title) {
+    var s = String(title || ''), name, at, any, m = /(?:^|\s)give\s+(.{1,40}?)\s+a\s+(?:call|ring)(?=$|[\s,.!?])/i.exec(s);
+    if (m) { name = m[1]; at = s.indexOf(name, m.index + m[0].search(/\S/) + 4); }
+    else {
+      m = CALL.exec(s); if (!m) return null;
+      at = m.index + m[0].length; var before = (s.slice(0, m.index) + (/^[\s,.:;!\-–،(]/.test(m[0]) ? m[0][0] : '')).trim(), rest = s.slice(at);
+      // "Zoom call", "missed call from…": the word before makes it a thing, not something to do
+      if (before && !/(?:^|[\s,.:;!\-–،])(?:and|then|to|please|pls|must|should|also|or|later|&|\+|لازم|و|ثم)$/i.test(before) && !/[,.:;!\-–،(]$/.test(before) && /[a-z0-9]$/i.test(before)) return null;
+      if (NOTCALL.test(rest)) return null;
+      name = rest.replace(/^(Dr|Mr|Mrs|Ms|Prof|Eng)\./i, '$1').replace(STOP, '').trim().slice(0, 40);
+      if (/تصل/.test(m[0])) name = name.replace(/^ب(?=\S{2})/, '');   // "اتصل بأحمد"
+      if (/^(?:about|to|at|for|re|on|in|and|tomorrow|today|tonight|now|back|again|by|before|after)$/i.test(name)) name = '';
+    }
+    any = /^(?:someone|somebody|some one|anyone|a friend|him|her|them|people|حد|شخص)$/i.test(name);
+    return { name: any ? '' : name, word: any ? name : '', at: at };
+  }
+
+  window.DJActs = { phones: phones, place: place, lines: lines, whom: whom };
 })();

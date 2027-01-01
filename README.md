@@ -41,7 +41,7 @@ A free to-do app and reminder that installs on your iPhone Home Screen. No App S
 - **Quick day chips.** Tap the add box and pick **Tonight** (11:00 pm today), **Tomorrow** or **Weekend** to pick the day in one tap. Tap **Weekend** again to step to the next weekend day (for a Thursday and Friday weekend: Thu 17, Fri 18, Thu 24, Fri 25 and so on). The chip shows the date it will use. Choose which days count as your weekend in Menu > Settings > More settings > Weekend days (Sat+Sun, Fri+Sat or Thu+Fri).
 - **Edit saves itself.** Change anything in Edit task and close it any way you like; the message at the bottom has Undo.
 - **Links.** Put a web address in a task's name, notes or checklist and the task shows a 🔗 button. One tap opens it. Inside the task, tap the link itself, or tap the rest of the notes to edit them. Hold a link to copy it.
-- **Call or WhatsApp.** A phone number in a task's name or notes shows 📞 and 💬 buttons (Egyptian numbers, or any number that starts with + or 00).
+- **Call or WhatsApp.** A phone number in a task's name or notes shows 📞 and 💬 buttons (Egyptian numbers, or any number that starts with + or 00). A task like "Call Mona" without a number shows 👤 Add number, to fill it in from your contacts.
 - **Open the map.** A task with a place (*"Dentist, Maadi"*, *"Dinner at Zooba"*, or a line *"Place: ..."* in the notes) shows a 📍 button that opens Google Maps.
 - **Do it again.** Copy a task with its notes and checklist to another day, from the task's own window.
 - **Checklists.** Add small steps inside a task (passport, charger, clothes). Tap "2/5 steps" on the task to tick them right in the list, or paste a list and each line becomes a step. The steps are saved in your backup.
@@ -156,7 +156,7 @@ docs/                 install guide pictures and PDF
 
 - **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
 - **Import links from other tools:** `https://1811000.github.io/Daily-Joy/#import=<token>`, where `<token>` is the base64url (no padding) of the UTF-8 JSON array of tasks, for example `[{"Id":"ext-1","Title":"Dentist","Date":"2026-12-12","Time":"10:00"}]`. Fields: `Title` (required), `Date` (`YYYY-MM-DD`, default today), `Time` (`HH:MM`, 24h), `Category` (`general`, `work`, `home`, `health`, `shopping`, `learning` or `fun`), `Priority` (0 low, 1 normal, 2 high), `Notes`, `Done`, and `Id` (letters, digits, `-` and `_`, up to 64). A task whose `Id` is already on the phone is updated, not duplicated. The app's own links gzip the JSON first; the receiver spots the gzip header and accepts both. The app always asks before importing.
-- **Releasing an update:** change `VERSION` in `sw.js` and `APP_VERSION` in `app.js` to the same new name (for example `dailyjoy-v26ci` to `dailyjoy-v26cj`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
+- **Releasing an update:** change `VERSION` in `sw.js` and `APP_VERSION` in `app.js` to the same new name (for example `dailyjoy-v26cj` to `dailyjoy-v26ck`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
 - **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
 
 ---
