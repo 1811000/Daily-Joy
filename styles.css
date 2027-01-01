@@ -1263,3 +1263,6 @@ button.t-num { border: 0; font-family: inherit; cursor: pointer; }
 .ct-pick { margin-top: 0; }
 .ct-err { margin: 8px 0 0; font-size: calc(14px * var(--fs)); font-weight: 600; color: #d92d20; }
 [data-theme="dark"] .ct-err { color: #ff8a80; }
+.ct-ask { flex: 1 0 100%; margin: 0 0 2px; font-size: calc(14px * var(--fs)); font-weight: 600; }
+.cut .ct-how, .cut .ct-pick, .cut .ct-note { display: none; }
+.cut .ct-nums { scroll-margin-bottom: 110px; }
