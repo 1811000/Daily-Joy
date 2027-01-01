@@ -9,7 +9,7 @@
 
   // Alerts when the app is closed. Fill these in after deploying push-server (see push-server\README.md).
   // PUSH_SERVER must also be set to the same address in sw.js.
-  var APP_VERSION = 'dailyjoy-v26cn';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
+  var APP_VERSION = 'dailyjoy-v26co';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
   var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
   var VAPID_PUBLIC = 'BPUNVuOyD3rhnzWltsrevil4lK-XCImho4chO5_s5x09Hoa6nQ912ocNqgDUwv-nq02kIBVKrMMW9muxHi-Z-yI';
   var PUSHON = 'dailyjoy.push';
@@ -3017,6 +3017,7 @@
       (can ? '<button type="button" class="btn soft cal-btn ct-pick" id="ctPick">👤 Choose from contacts</button>' :
         '<p class="ct-how">Tap the number box, then above the keyboard tap <b>AutoFill Contact</b> and <b>Other Contact</b>.</p>') +
       '<label class="ct-l" for="ctTel">Phone number</label><input class="field" type="tel" inputmode="tel" id="ctTel" name="phone" autocomplete="tel">' +
+      (navigator.clipboard && navigator.clipboard.readText ? '<button type="button" class="btn soft small ct-paste" id="ctPaste">📋 Paste a copied number</button>' : '') +
       '<p class="ct-err" id="ctErr" role="alert" hidden></p>' +
       '<div class="seg wrap ct-nums" id="ctNums" hidden></div>' +
       '<label class="ct-l" for="ctName">Name</label><input class="field" type="text" id="ctName" name="name" autocomplete="name" maxlength="60" placeholder="' + esc(who.name || 'Name') + '">' +
@@ -3025,7 +3026,7 @@
       var tel = $('ctTel'), nm = $('ctName'), note = $('ctNote'), err = $('ctErr');
       function wrong(s) { err.textContent = s; err.hidden = !s; if (s) err.scrollIntoView({ block: 'nearest' }); }
       var was = '';
-      function zero() { var z = DJActs.local(tel.value); if (z && z.replace(/ /g, '') !== tel.value.replace(/[^\d+]/g, '')) tel.value = z; }   // the first 0 comes back
+      function zero() { if ($('ctTel') !== tel) return; var z = DJActs.local(tel.value); if (z && z.replace(/ /g, '') !== tel.value.replace(/[^\d+]/g, '')) tel.value = was = z; }   // the first 0 comes back
       // The start the iPhone left out: one tap puts it back. True while the number is still incomplete.
       function start() {
         var n = tel.value.replace(/[\s().-]/g, ''), box = $('ctNums'), cut = /^\d{8}$/.test(n);
@@ -3043,11 +3044,21 @@
       var fillTimer = null;
       function ask() { tel.blur(); nm.blur(); $('ctNums').scrollIntoView({ block: 'nearest' }); }   // the keyboard makes room too
       function settle() { if ($('ctTel') !== tel) return; zero(); if (start()) ask(); was = tel.value; }
+      // AutoFill can arrive at once, one digit after another, or without telling the page at all, so all three are watched.
+      // The box is only touched when it has been quiet for a moment.
+      var first = 0;
       tel.oninput = function () {
-        var jump = Math.abs(tel.value.length - was.length) > 1; wrong(''); was = tel.value; clearTimeout(fillTimer);
-        if (!jump) { if ($('ctNums')._cut) start(); return; }   // typed by hand: left alone
-        fillTimer = setTimeout(settle, 300);   // filled in at once: only touched when the phone has finished filling in
+        var jump = Math.abs(tel.value.length - was.length) > 1, now = Date.now();
+        if (!was || !tel.value) first = now;
+        if (tel.value.length > 7 && now - first < 400) jump = true;   // nobody types that fast
+        wrong(''); was = tel.value; clearTimeout(fillTimer);
+        if ($('ctNums')._cut) start();
+        fillTimer = setTimeout(jump ? settle : zero, jump ? 300 : 700);
       };
+      var watch = setInterval(function () {
+        if ($('ctTel') !== tel) { clearInterval(watch); return; }
+        if (tel.value !== was) { was = tel.value; wrong(''); clearTimeout(fillTimer); fillTimer = setTimeout(settle, 300); }
+      }, 250);
       tel.onchange = function () { clearTimeout(fillTimer); fillTimer = setTimeout(settle, 300); };
       // With the keyboard open, a tap first closes it and the window moves from under the finger, so the tap can get lost.
       // These buttons act as soon as the finger lifts.
@@ -3094,6 +3105,14 @@
       press($('ctSave'), keep);
       $('ctForm').onsubmit = function (e) { e.preventDefault(); };
       $('ctForm').onkeydown = function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); keep(); } };   // the keyboard's Go
+      if ($('ctPaste')) $('ctPaste').onclick = function () {
+        navigator.clipboard.readText().then(function (s) {
+          if ($('ctTel') !== tel) return;
+          var p = DJActs.phones('call ' + s)[0], n = p ? p.show : (/\+?\d[\d ().-]{4,24}\d/.exec(s) || [''])[0];
+          if (!n) { wrong('There is no number to paste. In Contacts, hold the number and tap Copy.'); return; }
+          wrong(''); tel.value = was = n; settle();
+        }).catch(function () { if ($('ctTel') === tel) wrong('Nothing was pasted. Hold the number box and tap Paste.'); });
+      };
       var half = DJActs.part(t.Notes);   // saved earlier without its start: ready to be completed
       if (half) { tel.value = half.num; nm.value = half.name; was = tel.value; start(); return; }
       if (!can) tel.focus();   // the keyboard opens at once, with AutoFill Contact above it
