@@ -26,7 +26,7 @@
     while ((m = hot.exec(s))) add(m[1], m[1], '');
     // A line written by "Add number" is always a number, whatever the country: it is dialled as it is
     if (!out.length) { m = /^Phone:[ \t]*((?:1[ -]?[0125])(?:[ -]?\d){8})(?!\d)/m.exec(s); if (m) { var g = m[1].replace(/\D/g, ''); add('0' + g, '+20' + g, '20' + g); return out; }   // a mobile without its first 0
-      if (part(s)) return out;   // only the end of a number: nothing to dial yet
+      if (part(s)) return out;   // cut short: nothing to dial yet
       m = /^Phone:[ \t]*(\+?[\d ().-]{3,24}\d|\d{3,4})(?=$| ·|\n)/m.exec(s); if (m) add(m[1], m[1].replace(/[^\d+]/g, ''), ''); }
     return out;
   }
@@ -39,9 +39,10 @@
     return m ? '0' + m[1] : '';
   }
 
-  // The iPhone's AutoFill can leave out the start of an Egyptian number (010) and give only the last 8 digits.
-  // {num: the 8 digits, name: …} when a task's notes hold a line like that.
-  var PART = /^Phone:[ \t]*(\d(?:[ -]?\d){7})(?:[ \t]*·[ \t]*(.*))?$/m;
+  // The iPhone's AutoFill can cut an Egyptian number short. How many digits a mobile number still needs; 0 when nothing is missing.
+  function missing(v) { var m = /^0?(1[0125]\d{5,7})$/.exec(latin(String(v || '')).replace(/[^\d+]/g, '')); return m ? 10 - m[1].length : 0; }
+  // {num: the digits so far, name: …} when a task's notes hold a number that was cut short.
+  var PART = /^Phone:[ \t]*(0?[ -]?1[ -]?[0125](?:[ -]?\d){5,7})(?:[ \t]*·[ \t]*(.*))?$/m;
   function part(notes) { var m = PART.exec(String(notes || '')); return m ? { num: m[1].replace(/\D/g, ''), name: m[2] || '', line: m[0] } : null; }
 
   // ---------- Places ----------
@@ -113,5 +114,5 @@
     return { name: any ? '' : name, word: any ? name : '', at: at };
   }
 
-  window.DJActs = { phones: phones, place: place, lines: lines, whom: whom, local: local, part: part };
+  window.DJActs = { phones: phones, place: place, lines: lines, whom: whom, local: local, part: part, missing: missing };
 })();

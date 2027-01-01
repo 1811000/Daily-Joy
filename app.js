@@ -9,7 +9,7 @@
 
   // Alerts when the app is closed. Fill these in after deploying push-server (see push-server\README.md).
   // PUSH_SERVER must also be set to the same address in sw.js.
-  var APP_VERSION = 'dailyjoy-v26co';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
+  var APP_VERSION = 'dailyjoy-v26cp';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
   var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
   var VAPID_PUBLIC = 'BPUNVuOyD3rhnzWltsrevil4lK-XCImho4chO5_s5x09Hoa6nQ912ocNqgDUwv-nq02kIBVKrMMW9muxHi-Z-yI';
   var PUSHON = 'dailyjoy.push';
@@ -132,7 +132,7 @@
   // "Call Mona" without a number yet: a button to add one from the contacts.
   function numberPill(t) {
     var A = window.DJActs;
-    return A && A.whom(t.Title) && !A.phones(wordsOf(t).slice(0, 2).map(noLinks).join('\n')).length ? '<button type="button" class="tag t-link t-call t-num">👤 Add number</button>' : '';
+    return A && A.whom(t.Title) && !A.phones(wordsOf(t).slice(0, 2).map(noLinks).join('\n')).length ? '<button type="button" class="tag t-link t-call t-num">👤 ' + (A.part(t.Notes) ? 'Finish' : 'Add') + ' number</button>' : '';
   }
   // The first line of the notes, without the addresses that get a button of their own.
   function noteLine(s) {
@@ -2048,6 +2048,38 @@
     vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
   })();
 
+  // iPhone fault (WebKit bug 297779): after the keyboard closes, everything pinned to the bottom can stay where the keyboard
+  // was. Once nobody is typing, the bottom bar is compared with the full height of the screen. When it is too high, the page
+  // is nudged so that the iPhone measures again; if that does not help, the bars are moved down by what is missing.
+  (function () {
+    var vv = window.visualViewport, root = document.documentElement, full = {}, timer = null, stuck = 0;
+    if (!vv || !/iPhone/.test(navigator.userAgent) || !isInstalled()) return;
+    function typing() { var a = document.activeElement; return !!a && (/^(?:INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable); }
+    function set(px) { if (px === stuck) return; stuck = px; if (px) root.style.setProperty('--stuck', px + 'px'); else root.style.removeProperty('--stuck'); }
+    function tall() { var w = window.innerWidth; return full[w] = Math.max(full[w] || 0, window.innerHeight); }
+    function gap() { return Math.round(tall() - ($('tabs').getBoundingClientRect().bottom - vv.offsetTop)) + stuck; }   // how far too high, without our own shift
+    function nudge() {
+      var y = window.scrollY, app = $('app');
+      app.style.display = 'none'; void app.offsetHeight; app.style.display = '';
+      window.scrollTo(0, y + 1); window.scrollTo(0, y);
+    }
+    function check(again) {
+      if (typing() || vv.scale > 1.05 || pinDrag) { if (typing()) set(0); return; }
+      var g = gap();
+      if (g < 40 || g > tall() * .7) { set(0); return; }
+      if (!again) { nudge(); clearTimeout(timer); timer = setTimeout(function () { check(true); }, 250); return; }
+      set(g);
+    }
+    function soon(ms) { clearTimeout(timer); timer = setTimeout(check, ms); }
+    tall();
+    document.addEventListener('focusin', function () { if (typing()) { clearTimeout(timer); set(0); } });
+    document.addEventListener('focusout', function () { soon(500); });
+    vv.addEventListener('resize', function () { soon(350); });
+    window.addEventListener('resize', function () { soon(350); });
+    vv.addEventListener('scroll', function () { if (stuck || vv.offsetTop > 0) soon(150); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) soon(500); });
+  })();
+
   // Drag the sheet down by its top edge to close it. Only starts when the sheet's content is scrolled to the top,
   // so normal scrolling inside a long sheet still works.
   (function () {
@@ -3015,35 +3047,31 @@
     openSheet('<h2>📞 ' + (who.name ? 'Call ' + esc(who.name) : 'Who do you want to call?') + '</h2>' +
       '<form id="ctForm" autocomplete="on" novalidate>' +
       (can ? '<button type="button" class="btn soft cal-btn ct-pick" id="ctPick">👤 Choose from contacts</button>' :
-        '<p class="ct-how">Tap the number box, then above the keyboard tap <b>AutoFill Contact</b> and <b>Other Contact</b>.</p>') +
+        '<p class="ct-how">In your <b>Contacts</b>, hold the number and tap <b>Copy</b>. Then come back here and tap <b>Paste</b>.</p>') +
       '<label class="ct-l" for="ctTel">Phone number</label><input class="field" type="tel" inputmode="tel" id="ctTel" name="phone" autocomplete="tel">' +
-      (navigator.clipboard && navigator.clipboard.readText ? '<button type="button" class="btn soft small ct-paste" id="ctPaste">📋 Paste a copied number</button>' : '') +
+      (navigator.clipboard && navigator.clipboard.readText ? '<button type="button" class="btn soft cal-btn ct-paste" id="ctPaste">📋 Paste the number</button>' : '') +
       '<p class="ct-err" id="ctErr" role="alert" hidden></p>' +
       '<div class="seg wrap ct-nums" id="ctNums" hidden></div>' +
       '<label class="ct-l" for="ctName">Name</label><input class="field" type="text" id="ctName" name="name" autocomplete="name" maxlength="60" placeholder="' + esc(who.name || 'Name') + '">' +
-      '<p class="muted ct-note" id="ctNote" role="status">' + (can ? '' : 'Not there? Hold your finger on the number box, then tap AutoFill and Contacts.') + '</p></form>' +
+      '<p class="muted ct-note" id="ctNote" role="status">' + (can ? '' : 'Or tap the number box and use AutoFill Contact above the keyboard. Check the last digits: the iPhone can cut them off.') + '</p></form>' +
       '<div class="sheet-actions"><button type="button" class="btn soft" id="ctBack">' + (back ? '‹ Back' : 'Cancel') + '</button><button type="button" class="btn primary" id="ctSave">Save number</button></div>', function () {
       var tel = $('ctTel'), nm = $('ctName'), note = $('ctNote'), err = $('ctErr');
       function wrong(s) { err.textContent = s; err.hidden = !s; if (s) err.scrollIntoView({ block: 'nearest' }); }
       var was = '';
       function zero() { if ($('ctTel') !== tel) return; var z = DJActs.local(tel.value); if (z && z.replace(/ /g, '') !== tel.value.replace(/[^\d+]/g, '')) tel.value = was = z; }   // the first 0 comes back
-      // The start the iPhone left out: one tap puts it back. True while the number is still incomplete.
-      function start() {
-        var n = tel.value.replace(/[\s().-]/g, ''), box = $('ctNums'), cut = /^\d{8}$/.test(n);
-        $('ctForm').classList.toggle('cut', cut);   // the hints make room for the choices
-        if (!cut) { if (box._cut) { box.hidden = true; box._cut = false; } return false; }
-        box._cut = true; box.hidden = false;
-        box.innerHTML = '<p class="ct-ask">The iPhone left out the start. Which one is it?</p>' +
-          ['010', '011', '012', '015', '02'].map(function (c) { return '<button type="button" data-c="' + c + '">' + c + '</button>'; }).join('');
-        box.querySelectorAll('button').forEach(function (b) { b.onclick = function () {
-          var d = tel.value.replace(/\D/g, '').slice(-8);
-          tel.value = b.dataset.c + ' ' + d.slice(0, 4) + ' ' + d.slice(4); was = tel.value; start(); wrong('');
-        }; });
+      // A number the iPhone cut short: says what is missing. True while it is still incomplete.
+      function short() {
+        var n = DJActs.missing(tel.value); if (!n) return false;
+        wrong('The iPhone cut this number short: ' + (n === 1 ? '1 digit is' : n + ' digits are') + ' missing at the end. Type ' + (n === 1 ? 'it' : 'them') + ', or copy the number in Contacts and tap Paste.');
         return true;
       }
       var fillTimer = null;
-      function ask() { tel.blur(); nm.blur(); $('ctNums').scrollIntoView({ block: 'nearest' }); }   // the keyboard makes room too
-      function settle() { if ($('ctTel') !== tel) return; zero(); if (start()) ask(); was = tel.value; }
+      function settle() {
+        if ($('ctTel') !== tel) return;
+        zero();
+        if (short() && /^1/.test(tel.value)) tel.value = '0' + tel.value;
+        was = tel.value;
+      }
       // AutoFill can arrive at once, one digit after another, or without telling the page at all, so all three are watched.
       // The box is only touched when it has been quiet for a moment.
       var first = 0;
@@ -3052,7 +3080,6 @@
         if (!was || !tel.value) first = now;
         if (tel.value.length > 7 && now - first < 400) jump = true;   // nobody types that fast
         wrong(''); was = tel.value; clearTimeout(fillTimer);
-        if ($('ctNums')._cut) start();
         fillTimer = setTimeout(jump ? settle : zero, jump ? 300 : 700);
       };
       var watch = setInterval(function () {
@@ -3071,7 +3098,12 @@
         });
         b.onclick = run;
       }
-      function leave() { if (back) editSheet(id); else closeSheet(); }
+      // The keyboard goes away first, then the window: closing both at once can leave the bottom bar stuck on an iPhone.
+      function leave() {
+        var typing = document.documentElement.classList.contains('kb');
+        if (document.activeElement && $('sheet').contains(document.activeElement)) document.activeElement.blur();
+        setTimeout(function () { if ($('ctTel') !== tel) return; if (back) editSheet(id); else closeSheet(); }, typing ? 350 : 0);
+      }
       press($('ctBack'), leave);
       if (can) $('ctPick').onclick = function () {
         navigator.contacts.select(['name', 'tel'], { multiple: false }).then(function (r) {
@@ -3086,7 +3118,7 @@
       };
       function keep() {
         clearTimeout(fillTimer); zero();
-        if (start()) { wrong('Tap the start of the number first.'); ask(); return; }
+        if (short()) return;
         var x = find(id), v = tel.value.replace(/[^\d+]/g, ''), p = DJActs.phones('call ' + tel.value.replace(/[()]/g, ' ').trim().replace(/^(?:\+|00)20[\s-]*0?\s*(?=\d)/, '+20 '))[0]; if (!x) { closeSheet(); return; }
         if (!p && /^1[0125]\d{8}$/.test(v)) p = { show: '0' + v };   // an Egyptian mobile saved without its first 0
         if (!p && /^(?=.{3,16}$)\+?\d+$/.test(v)) p = { show: v };
@@ -3113,9 +3145,9 @@
           wrong(''); tel.value = was = n; settle();
         }).catch(function () { if ($('ctTel') === tel) wrong('Nothing was pasted. Hold the number box and tap Paste.'); });
       };
-      var half = DJActs.part(t.Notes);   // saved earlier without its start: ready to be completed
-      if (half) { tel.value = half.num; nm.value = half.name; was = tel.value; start(); return; }
-      if (!can) tel.focus();   // the keyboard opens at once, with AutoFill Contact above it
+      var half = DJActs.part(t.Notes);   // saved earlier with digits missing: ready to be completed
+      if (half) { nm.value = half.name; tel.value = half.num; settle(); }
+      // The box is not focused here: opening the keyboard while the window still slides in can leave the page shifted on an iPhone.
     });
   }
 

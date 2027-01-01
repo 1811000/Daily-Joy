@@ -1263,8 +1263,12 @@ button.t-num { border: 0; font-family: inherit; cursor: pointer; }
 .ct-pick { margin-top: 0; }
 .ct-err { margin: 8px 0 0; font-size: calc(14px * var(--fs)); font-weight: 600; color: #d92d20; }
 [data-theme="dark"] .ct-err { color: #ff8a80; }
-.ct-ask { flex: 1 0 100%; margin: 0 0 2px; font-size: calc(14px * var(--fs)); font-weight: 600; }
-.cut .ct-how, .cut .ct-pick, .cut .ct-note { display: none; }
-.cut .ct-nums { scroll-margin-bottom: 110px; }
-.ct-paste { margin-top: 8px; }
-.cut .ct-paste { display: none; }
+.ct-paste { margin-top: 10px; }
+
+/* The bottom bars when an iPhone leaves them where the keyboard was (--stuck is set in app.js) */
+html[style*="--stuck"] .tabs { bottom: calc(0px - var(--stuck)); }
+html[style*="--stuck"] .sticky-add { bottom: calc(var(--tabs) + 10px + env(safe-area-inset-bottom) - var(--stuck)); }
+html[style*="--stuck"] .toast { bottom: calc(var(--tabs) + 78px + env(safe-area-inset-bottom) - var(--stuck)); }
+html[style*="--stuck"] .backdrop { bottom: calc(0px - var(--stuck)); }
+html[style*="--stuck"]:not(.kb) .sheet { bottom: calc(0px - var(--stuck)); }
+html[style*="--stuck"]:not(.kb) body[data-tab] .sheet { bottom: calc(var(--tabs) + env(safe-area-inset-bottom) - var(--stuck)); }
