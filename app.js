@@ -9,7 +9,7 @@
 
   // Alerts when the app is closed. Fill these in after deploying push-server (see push-server\README.md).
   // PUSH_SERVER must also be set to the same address in sw.js.
-  var APP_VERSION = 'dailyjoy-v26ch';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
+  var APP_VERSION = 'dailyjoy-v26ci';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
   var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
   var VAPID_PUBLIC = 'BPUNVuOyD3rhnzWltsrevil4lK-XCImho4chO5_s5x09Hoa6nQ912ocNqgDUwv-nq02kIBVKrMMW9muxHi-Z-yI';
   var PUSHON = 'dailyjoy.push';
@@ -249,6 +249,7 @@
       Created: +t.Created || nowTicks(),
       Category: cat(t.Category).key,
       Top: !!t.Top,       // pinned to the top of its day (max 3)
+      TopOrder: t.Top && +t.TopOrder > 0 ? Math.min(99, Math.floor(+t.TopOrder)) : undefined,   // its place among the pinned ones, once dragged (left out otherwise)
       Nag: !!t.Nag,       // keeps reminding every 5-10 minutes until it is done
       Items: normItems(t.Items),
       Emoji: oneEmoji(t.Emoji),   // picked by hand; empty means found from the title
@@ -393,6 +394,7 @@
   }
   function sortTodo(a, b) {
     if (!!topIds[a.Id] !== !!topIds[b.Id]) return topIds[a.Id] ? -1 : 1;
+    if (topIds[a.Id] && (a.TopOrder || 100) !== (b.TopOrder || 100)) return (a.TopOrder || 100) - (b.TopOrder || 100);   // dragged into an order by hand; a newly pinned one comes last
     if (!!a.Time !== !!b.Time) return a.Time ? -1 : 1;
     if (a.Time !== b.Time) return a.Time < b.Time ? -1 : 1;
     if (a.Priority !== b.Priority) return b.Priority - a.Priority;
@@ -480,6 +482,7 @@
       if (!doneFolded) sDone.forEach(function (t) { html += card(t); });
     }
     paintList(html, vk + '|' + filter + '|' + (catFilter || ''));
+    pinnedCards().forEach(holdToMove);
 
     var visible = (showTodo ? sTodo.length : 0) + (showDone ? sDone.length : 0);
     var e = $('empty');
@@ -511,6 +514,87 @@
     }
   }
   var badgeShown = -1;
+
+  // ---------- Hold a pinned task, then drag it: changes the order of the pinned ones ----------
+  var pinDrag = null;
+  function pinnedCards() { return Array.prototype.slice.call(document.querySelectorAll('#list .task.pinned[data-id]')); }
+  function holdToMove(card) {
+    if (card._hold) return; card._hold = true;   // the card stays the same element while the list redraws
+    var timer = null, x0 = 0, y0 = 0;
+    function off() { clearTimeout(timer); timer = null; }
+    card.addEventListener('touchstart', function (e) {
+      off();
+      if (pinDrag || e.touches.length > 1 || !card.classList.contains('pinned') || (e.target.closest && e.target.closest('a')) || pinnedCards().length < 2) return;   // holding a link copies it
+      x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+      timer = setTimeout(function () { timer = null; lift(y0); }, 350);
+    }, { passive: true });
+    // Only the pinned cards listen like this (not passive), so scrolling anywhere else stays light.
+    card.addEventListener('touchmove', function (e) {
+      if (timer && (Math.abs(e.touches[0].clientX - x0) > 8 || Math.abs(e.touches[0].clientY - y0) > 8)) off();   // a swipe or a scroll
+      if (!pinDrag || pinDrag.card !== card || pinDrag.ending) return;
+      if (e.cancelable) e.preventDefault();
+      pinDrag.y = e.touches[0].clientY;
+      follow(pinDrag.y - pinDrag.y0 + window.scrollY - pinDrag.s0);
+    }, { passive: false });
+    card.addEventListener('touchend', function (e) { off(); if (pinDrag && pinDrag.card === card) { if (e.cancelable) e.preventDefault(); drop(); } });
+    card.addEventListener('touchcancel', function () { off(); if (pinDrag && pinDrag.card === card) { follow(0); drop(); } });
+    card.addEventListener('contextmenu', function (e) { if (pinDrag) e.preventDefault(); });
+
+    function lift(y) {
+      var cards = pinnedCards(), at = cards.indexOf(card);
+      if (at < 0 || cards.length < 2 || !$('sheet').hidden || alarmShowing) return;
+      var tops = cards.map(function (c) { return c.offsetTop; }), hs = cards.map(function (c) { return c.offsetHeight; });
+      pinDrag = { card: card, cards: cards, at: at, to: at, tops: tops, hs: hs, gap: tops[1] - tops[0] - hs[0], y0: y, y: y, s0: window.scrollY };
+      cards.forEach(function (c) { if (c._glide) c._glide.cancel(); c.style.transition = reduced() || c === card ? 'none' : 'transform .26s cubic-bezier(.32,.72,0,1)'; });
+      card.classList.add('lifted');
+      if (navigator.vibrate) navigator.vibrate(12);
+      follow(0);
+      requestAnimationFrame(edge);
+    }
+    // Held near the top or bottom of the screen, the page scrolls until the last pinned task is in view.
+    function edge() {
+      var p = pinDrag; if (!p || p.card !== card || p.ending) return;
+      var n = p.cards.length - 1, r = card.getBoundingClientRect(), low = window.innerHeight - 170, by = 0;
+      if (p.y < 90 && p.to > 0) by = -Math.min(9, (90 - p.y) / 6 + 1);
+      else if (p.y > low && p.to < n && r.bottom > low) by = Math.min(9, (p.y - low) / 6 + 1);
+      if (by) { window.scrollBy(0, by); follow(p.y - p.y0 + window.scrollY - p.s0); }
+      requestAnimationFrame(edge);
+    }
+    function follow(dy) {
+      var p = pinDrag, n = p.cards.length - 1, low = p.tops[0] - p.tops[p.at], high = p.tops[n] + p.hs[n] - p.tops[p.at] - p.hs[p.at];
+      if (dy < low) dy = low - Math.min(24, (low - dy) * .25); else if (dy > high) dy = high + Math.min(24, (dy - high) * .25);   // it gives a little at the ends
+      var top = p.tops[p.at] + dy, bottom = top + p.hs[p.at], step = p.hs[p.at] + p.gap;
+      p.to = p.at;
+      p.cards.forEach(function (c, i) {
+        if (i === p.at) return;
+        var mid = p.tops[i] + p.hs[i] / 2, move = i > p.at && bottom > mid ? -1 : i < p.at && top < mid ? 1 : 0;
+        p.to -= move;
+        c.style.transform = move ? 'translateY(' + move * step + 'px)' : '';
+      });
+      card.style.transform = 'translateY(' + dy + 'px) scale(1.03)';
+    }
+    function drop() {
+      var p = pinDrag, d = 0, i;
+      p.ending = true; lastSwipe = Date.now();   // letting go is not a tap
+      for (i = p.at + 1; i <= p.to; i++) d += p.hs[i] + p.gap;
+      for (i = p.to; i < p.at; i++) d -= p.hs[i] + p.gap;
+      card.classList.remove('lifted');
+      card.style.transition = reduced() ? 'none' : 'transform .24s cubic-bezier(.32,.72,0,1)';
+      card.style.transform = 'translateY(' + d + 'px)';
+      setTimeout(function () {
+        if (p.to !== p.at) {
+          var ids = p.cards.map(function (c) { return c.dataset.id; }); ids.splice(p.to, 0, ids.splice(p.at, 1)[0]);
+          // Pinned tasks hidden by a category filter keep their places between these.
+          var t = find(card.dataset.id), all = t ? tasksOn(t.Date).filter(function (x) { return x.Top && !x.Done; }).sort(sortTodo) : [];
+          var moved = ids.slice();
+          all.map(function (x) { return ids.indexOf(x.Id) < 0 ? x : find(moved.shift()); }).forEach(function (x, n) { if (x) x.TopOrder = n + 1; });
+          save(); render();
+        }
+        pinDrag = null;
+        p.cards.forEach(function (c) { c.style.transition = 'none'; c.style.transform = ''; void c.offsetWidth; c.style.transition = ''; });
+      }, reduced() ? 0 : 250);
+    }
+  }
 
   // Put the cards on screen without rebuilding the ones that did not change. A card that moved glides to its new
   // place, a new one pops in, a removed one fades out. Another day or filter (a different `where`) just switches.
@@ -599,7 +683,7 @@
     if (t.Nag && !t.Done && t.Time) info.push('<span aria-label="Keeps reminding">🔔</span>');
     var note = noteLine(t.Notes);
     if (!t.Done) meta += actPills(t);
-    return '<article class="task' + (t.Done ? ' done' : '') + '" data-id="' + t.Id + '" style="--cc:' + c.color + '">' +
+    return '<article class="task' + (t.Done ? ' done' : topIds[t.Id] ? ' pinned' : '') + '" data-id="' + t.Id + '" style="--cc:' + c.color + '">' +
       '<button type="button" class="check" aria-label="' + (t.Done ? 'Mark not done' : 'Mark done') + '"></button>' +
       '<div class="t-body"><div class="t-title">' + esc(tidy(t.Title)) + '</div>' +
       (note ? '<div class="t-notes">' + esc(note) + '</div>' : '') +
@@ -2497,6 +2581,7 @@
     }, { passive: true });
     root.addEventListener('touchmove', function (e) {
       if (!row) return;
+      if (pinDrag) { row = null; return; }   // a pinned task is being moved, not swiped
       var x = e.touches[0].clientX, ddx = x - sx, ddy = e.touches[0].clientY - sy;
       if (dir === null) {
         if (Math.abs(ddx) < 10 && Math.abs(ddy) < 10) return;
@@ -3086,6 +3171,7 @@
           var dayBefore = x.Date;
           diff.forEach(function (k) { if (k === 'Items') x.Items = JSON.parse(now.Items); else if (k !== 'Repeat') x[k] = now[k]; });
           if (!x.Time) x.Nag = false;
+          if (diff.indexOf('Top') >= 0 || diff.indexOf('Date') >= 0) x.TopOrder = undefined;
           topMsg = '';
           if (x.Top && (diff.indexOf('Top') >= 0 || diff.indexOf('Date') >= 0)) {   // only three can be pinned per day
             var pinned = tasksOn(x.Date).filter(function (y) { return y !== x && y.Top && !y.Done; });
@@ -3395,7 +3481,7 @@
         b.onclick = function () {
           var t = find(b.dataset.id); if (!t) return;
           if (!t.Top && tasksOn(nk).filter(function (x) { return x.Top && !x.Done; }).length >= 3) { say('Three is enough for one day 📌'); return; }
-          t.Top = !t.Top; b.setAttribute('aria-pressed', String(t.Top)); save(); render();
+          t.Top = !t.Top; t.TopOrder = undefined; b.setAttribute('aria-pressed', String(t.Top)); save(); render();
         };
       });
     });
@@ -4878,10 +4964,10 @@
   function togglePin(id) {
     var t = find(id); if (!t) return;
     if (t.Done) { say('Finished tasks can’t be pinned'); return; }
-    if (t.Top) { withUndo('Unpinned 📌', function () { t.Top = false; }); return; }
+    if (t.Top) { withUndo('Unpinned 📌', function () { t.Top = false; t.TopOrder = undefined; }); return; }
     var pinned = tasksOn(t.Date).filter(function (x) { return x !== t && x.Top && !x.Done; });
     if (pinned.length >= 3) { say('Top 3 is full for that day. Unpin one first 📌'); return; }
-    withUndo('Pinned to the top 📌', function () { t.Top = true; });
+    withUndo('Pinned to the top 📌', function () { t.Top = true; t.TopOrder = undefined; });
   }
   swipeRows($('list'), function (e) { return e.target.closest('.task[data-id]'); }, function (c, dx) {
     var t = find(c.dataset.id), done = c.classList.contains('done');
@@ -4978,7 +5064,7 @@
   ['pointerdown', 'touchmove', 'keydown', 'wheel'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, { passive: true }); });
   function calm() {
     var a = document.activeElement, busy = Object.keys(basketJobs).some(function (k) { return basketJobs[k].state === 'busy'; });
-    return !document.hidden && !unsaved && !busy && !listening && !smartBusy && !alarmShowing && !celBusy && !pendingImport &&
+    return !document.hidden && !unsaved && !busy && !listening && !smartBusy && !alarmShowing && !celBusy && !pinDrag && !pendingImport &&
       $('sheet').hidden && !$('celebrate') && !$('toast').classList.contains('show') &&   // the message may hold an Undo
       !$('newTitle').value && !$('stickyTitle').value && !newDay && !newTime && !newRepeat &&
       !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) && Date.now() - lastTouch > 1500;
