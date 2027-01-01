@@ -9,7 +9,7 @@
 
   // Alerts when the app is closed. Fill these in after deploying push-server (see push-server\README.md).
   // PUSH_SERVER must also be set to the same address in sw.js.
-  var APP_VERSION = 'dailyjoy-v26cm';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
+  var APP_VERSION = 'dailyjoy-v26cn';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
   var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
   var VAPID_PUBLIC = 'BPUNVuOyD3rhnzWltsrevil4lK-XCImho4chO5_s5x09Hoa6nQ912ocNqgDUwv-nq02kIBVKrMMW9muxHi-Z-yI';
   var PUSHON = 'dailyjoy.push';
@@ -3016,7 +3016,7 @@
       '<form id="ctForm" autocomplete="on" novalidate>' +
       (can ? '<button type="button" class="btn soft cal-btn ct-pick" id="ctPick">👤 Choose from contacts</button>' :
         '<p class="ct-how">Tap the number box, then above the keyboard tap <b>AutoFill Contact</b> and <b>Other Contact</b>.</p>') +
-      '<label class="ct-l" for="ctTel">Number</label><input class="field" type="tel" inputmode="tel" id="ctTel" name="tel" autocomplete="tel" maxlength="60" placeholder="010 1234 5678">' +
+      '<label class="ct-l" for="ctTel">Phone number</label><input class="field" type="tel" inputmode="tel" id="ctTel" name="phone" autocomplete="tel">' +
       '<p class="ct-err" id="ctErr" role="alert" hidden></p>' +
       '<div class="seg wrap ct-nums" id="ctNums" hidden></div>' +
       '<label class="ct-l" for="ctName">Name</label><input class="field" type="text" id="ctName" name="name" autocomplete="name" maxlength="60" placeholder="' + esc(who.name || 'Name') + '">' +
@@ -3026,8 +3026,29 @@
       function wrong(s) { err.textContent = s; err.hidden = !s; if (s) err.scrollIntoView({ block: 'nearest' }); }
       var was = '';
       function zero() { var z = DJActs.local(tel.value); if (z && z.replace(/ /g, '') !== tel.value.replace(/[^\d+]/g, '')) tel.value = z; }   // the first 0 comes back
-      tel.oninput = function () { wrong(''); if (Math.abs(tel.value.length - was.length) > 1) zero(); was = tel.value; };   // filled in at once, not typed
-      tel.onchange = zero;
+      // The start the iPhone left out: one tap puts it back. True while the number is still incomplete.
+      function start() {
+        var n = tel.value.replace(/[\s().-]/g, ''), box = $('ctNums'), cut = /^\d{8}$/.test(n);
+        $('ctForm').classList.toggle('cut', cut);   // the hints make room for the choices
+        if (!cut) { if (box._cut) { box.hidden = true; box._cut = false; } return false; }
+        box._cut = true; box.hidden = false;
+        box.innerHTML = '<p class="ct-ask">The iPhone left out the start. Which one is it?</p>' +
+          ['010', '011', '012', '015', '02'].map(function (c) { return '<button type="button" data-c="' + c + '">' + c + '</button>'; }).join('');
+        box.querySelectorAll('button').forEach(function (b) { b.onclick = function () {
+          var d = tel.value.replace(/\D/g, '').slice(-8);
+          tel.value = b.dataset.c + ' ' + d.slice(0, 4) + ' ' + d.slice(4); was = tel.value; start(); wrong('');
+        }; });
+        return true;
+      }
+      var fillTimer = null;
+      function ask() { tel.blur(); nm.blur(); $('ctNums').scrollIntoView({ block: 'nearest' }); }   // the keyboard makes room too
+      function settle() { if ($('ctTel') !== tel) return; zero(); if (start()) ask(); was = tel.value; }
+      tel.oninput = function () {
+        var jump = Math.abs(tel.value.length - was.length) > 1; wrong(''); was = tel.value; clearTimeout(fillTimer);
+        if (!jump) { if ($('ctNums')._cut) start(); return; }   // typed by hand: left alone
+        fillTimer = setTimeout(settle, 300);   // filled in at once: only touched when the phone has finished filling in
+      };
+      tel.onchange = function () { clearTimeout(fillTimer); fillTimer = setTimeout(settle, 300); };
       // With the keyboard open, a tap first closes it and the window moves from under the finger, so the tap can get lost.
       // These buttons act as soon as the finger lifts.
       function press(b, run) {
@@ -3053,12 +3074,14 @@
         }).catch(function () { if ($('ctNote')) note.textContent = 'The contacts did not open. You can type the number.'; });
       };
       function keep() {
-        zero();
+        clearTimeout(fillTimer); zero();
+        if (start()) { wrong('Tap the start of the number first.'); ask(); return; }
         var x = find(id), v = tel.value.replace(/[^\d+]/g, ''), p = DJActs.phones('call ' + tel.value.replace(/[()]/g, ' ').trim().replace(/^(?:\+|00)20[\s-]*0?\s*(?=\d)/, '+20 '))[0]; if (!x) { closeSheet(); return; }
         if (!p && /^1[0125]\d{8}$/.test(v)) p = { show: '0' + v };   // an Egyptian mobile saved without its first 0
         if (!p && /^(?=.{3,16}$)\+?\d+$/.test(v)) p = { show: v };
         if (!p) { wrong(v ? 'This number does not look right. Please check it.' : 'Add a number first.'); return; }
-        var name = nm.value.replace(/\s+/g, ' ').trim() || who.name, line = 'Phone: ' + p.show + (name ? ' · ' + name : ''), notes = (x.Notes ? x.Notes.replace(/\s+$/, '') + '\n' : '') + line;
+        var name = nm.value.replace(/\s+/g, ' ').trim() || who.name, line = 'Phone: ' + p.show + (name ? ' · ' + name : ''), old = DJActs.part(x.Notes);
+        var notes = old ? x.Notes.replace(old.line, function () { return line; }) : (x.Notes ? x.Notes.replace(/\s+$/, '') + '\n' : '') + line;
         if (notes.length > 5000) { wrong('The notes of this task are full.'); return; }
         tel.blur(); nm.blur();
         withUndo('Number added 📞', function () {
@@ -3071,6 +3094,8 @@
       press($('ctSave'), keep);
       $('ctForm').onsubmit = function (e) { e.preventDefault(); };
       $('ctForm').onkeydown = function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); keep(); } };   // the keyboard's Go
+      var half = DJActs.part(t.Notes);   // saved earlier without its start: ready to be completed
+      if (half) { tel.value = half.num; nm.value = half.name; was = tel.value; start(); return; }
       if (!can) tel.focus();   // the keyboard opens at once, with AutoFill Contact above it
     });
   }
