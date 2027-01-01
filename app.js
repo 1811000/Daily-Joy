@@ -9,7 +9,7 @@
 
   // Alerts when the app is closed. Fill these in after deploying push-server (see push-server\README.md).
   // PUSH_SERVER must also be set to the same address in sw.js.
-  var APP_VERSION = 'dailyjoy-v26ck';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
+  var APP_VERSION = 'dailyjoy-v26cl';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
   var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
   var VAPID_PUBLIC = 'BPUNVuOyD3rhnzWltsrevil4lK-XCImho4chO5_s5x09Hoa6nQ912ocNqgDUwv-nq02kIBVKrMMW9muxHi-Z-yI';
   var PUSHON = 'dailyjoy.push';
@@ -3016,14 +3016,28 @@
       '<form id="ctForm" autocomplete="on" novalidate>' +
       (can ? '<button type="button" class="btn soft cal-btn ct-pick" id="ctPick">👤 Choose from contacts</button>' :
         '<p class="ct-how">Tap the number box, then above the keyboard tap <b>AutoFill Contact</b> and <b>Other Contact</b>.</p>') +
-      '<label class="ct-l" for="ctTel">Number</label><input class="field" type="tel" inputmode="tel" id="ctTel" name="tel" autocomplete="tel" maxlength="40" placeholder="010 1234 5678">' +
+      '<label class="ct-l" for="ctTel">Number</label><input class="field" type="tel" inputmode="tel" id="ctTel" name="tel" autocomplete="tel" maxlength="60" placeholder="010 1234 5678">' +
+      '<p class="ct-err" id="ctErr" role="alert" hidden></p>' +
       '<div class="seg wrap ct-nums" id="ctNums" hidden></div>' +
       '<label class="ct-l" for="ctName">Name</label><input class="field" type="text" id="ctName" name="name" autocomplete="name" maxlength="60" placeholder="' + esc(who.name || 'Name') + '">' +
-      '<p class="muted ct-note" id="ctNote" role="status">' + (can ? '' : 'Not there? Hold your finger on the number box, then tap AutoFill and Contacts.') + '</p>' +
-      '<div class="sheet-actions"><button type="button" class="btn soft" id="ctBack">' + (back ? '‹ Back' : 'Cancel') + '</button><button type="submit" class="btn primary">Save number</button></div></form>', function () {
-      var tel = $('ctTel'), nm = $('ctName'), note = $('ctNote');
+      '<p class="muted ct-note" id="ctNote" role="status">' + (can ? '' : 'Not there? Hold your finger on the number box, then tap AutoFill and Contacts.') + '</p></form>' +
+      '<div class="sheet-actions"><button type="button" class="btn soft" id="ctBack">' + (back ? '‹ Back' : 'Cancel') + '</button><button type="button" class="btn primary" id="ctSave">Save number</button></div>', function () {
+      var tel = $('ctTel'), nm = $('ctName'), note = $('ctNote'), err = $('ctErr');
+      function wrong(s) { err.textContent = s; err.hidden = !s; if (s) err.scrollIntoView({ block: 'nearest' }); }
+      tel.oninput = function () { wrong(''); };
+      // With the keyboard open, a tap first closes it and the window moves from under the finger, so the tap can get lost.
+      // These buttons act as soon as the finger lifts.
+      function press(b, run) {
+        var x = 0, y = 0;
+        b.addEventListener('touchstart', function (e) { x = e.touches[0].clientX; y = e.touches[0].clientY; }, { passive: true });
+        b.addEventListener('touchend', function (e) {
+          var c = e.changedTouches[0]; if (Math.abs(c.clientX - x) > 12 || Math.abs(c.clientY - y) > 12) return;
+          e.preventDefault(); run();
+        });
+        b.onclick = run;
+      }
       function leave() { if (back) editSheet(id); else closeSheet(); }
-      $('ctBack').onclick = leave;
+      press($('ctBack'), leave);
       if (can) $('ctPick').onclick = function () {
         navigator.contacts.select(['name', 'tel'], { multiple: false }).then(function (r) {
           var c = r && r[0]; if (!c || !$('ctTel')) return;
@@ -3035,12 +3049,13 @@
           box.querySelectorAll('button').forEach(function (b, i) { b.onclick = function () { tel.value = nums[i]; box.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); }); }; });
         }).catch(function () { if ($('ctNote')) note.textContent = 'The contacts did not open. You can type the number.'; });
       };
-      $('ctForm').onsubmit = function (e) {
-        e.preventDefault();
-        var x = find(id), p = DJActs.phones('call ' + tel.value.replace(/[()]/g, ' ').trim().replace(/^(?:\+|00)20[\s-]*0?\s*(?=\d)/, '+20 '))[0]; if (!x) { closeSheet(); return; }
-        if (!p) { note.textContent = tel.value.trim() ? 'That number does not look complete. A number from abroad needs its country code, like +44.' : 'Add a number first.'; tel.focus(); return; }
+      function keep() {
+        var x = find(id), v = tel.value.replace(/[^\d+]/g, ''), p = DJActs.phones('call ' + tel.value.replace(/[()]/g, ' ').trim().replace(/^(?:\+|00)20[\s-]*0?\s*(?=\d)/, '+20 '))[0]; if (!x) { closeSheet(); return; }
+        if (!p && /^1[0125]\d{8}$/.test(v)) p = { show: '0' + v };   // an Egyptian mobile saved without its first 0
+        if (!p && /^(?=.{3,16}$)\+?\d+$/.test(v)) p = { show: v };
+        if (!p) { wrong(v ? 'This number does not look right. Please check it.' : 'Add a number first.'); return; }
         var name = nm.value.replace(/\s+/g, ' ').trim() || who.name, line = 'Phone: ' + p.show + (name ? ' · ' + name : ''), notes = (x.Notes ? x.Notes.replace(/\s+$/, '') + '\n' : '') + line;
-        if (notes.length > 5000) { note.textContent = 'The notes of this task are full.'; return; }
+        if (notes.length > 5000) { wrong('The notes of this task are full.'); return; }
         tel.blur(); nm.blur();
         withUndo('Number added 📞', function () {
           x.Notes = notes;
@@ -3048,7 +3063,10 @@
           applyRepeatEdit(x, x.Repeat, x.Date);
         });
         leave();
-      };
+      }
+      press($('ctSave'), keep);
+      $('ctForm').onsubmit = function (e) { e.preventDefault(); };
+      $('ctForm').onkeydown = function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); keep(); } };   // the keyboard's Go
       if (!can) tel.focus();   // the keyboard opens at once, with AutoFill Contact above it
     });
   }

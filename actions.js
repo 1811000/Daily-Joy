@@ -9,7 +9,7 @@
     return s.replace(/[\u0660-\u0669]/g, function (c) { return c.charCodeAt(0) - 0x660; }).replace(/[\u06f0-\u06f9]/g, function (c) { return c.charCodeAt(0) - 0x6f0; });
   }
   function phones(text) {   // [{show: '010 1234 5678', tel: '+201012345678', wa: '201012345678' or ''}]
-    var s = latin(String(text || '')).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ''), out = [], seen = {}, m;
+    var s = latin(String(text || '')).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[\u2007\u2009\u202f]/g, ' ').replace(/[\u2010-\u2012]/g, '-'), out = [], seen = {}, m;
     var rx = /(^|[^\dA-Za-z+\/.:_-])(\+?\d(?:[ \u00a0().-]{0,2}\d){6,16})(?![\d\/:]|[A-Za-z]|\.\d)/g;
     function add(show, tel, wa) { if (!seen[tel]) { seen[tel] = 1; out.push({ show: show.trim(), tel: tel, wa: wa }); } }
     while ((m = rx.exec(s))) {
@@ -24,6 +24,8 @@
     // Short hotlines (19991) only next to a word that says it is a phone
     var hot = /(?:^|\s)(?:call|phone|ring|tel|hotline|number|dial|اتصل|كلم|رقم|تليفون|الخط الساخن)(?:\s*[:\-]|\s)(?:[^\d\n]{0,30}\s)?(1[5-9]\d{3})(?![\d\/:.-]\d|\d)/gi;
     while ((m = hot.exec(s))) add(m[1], m[1], '');
+    // A line written by "Add number" is always a number, whatever the country: it is dialled as it is
+    if (!out.length) { m = /^Phone:[ \t]*(\+?[\d ().-]{3,24}\d|\d{3,4})(?=$| ·|\n)/m.exec(s); if (m) add(m[1], m[1].replace(/[^\d+]/g, ''), ''); }
     return out;
   }
 
