@@ -1261,3 +1261,5 @@ button.t-num { border: 0; font-family: inherit; cursor: pointer; }
 .ct-nums { margin-top: 8px; }
 .ct-note { margin: 10px 0 0; }
 .ct-pick { margin-top: 0; }
+.ct-err { margin: 8px 0 0; font-size: calc(14px * var(--fs)); font-weight: 600; color: #d92d20; }
+[data-theme="dark"] .ct-err { color: #ff8a80; }
