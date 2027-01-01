@@ -18,7 +18,7 @@ A free to-do app and reminder that installs on your iPhone Home Screen. No App S
 
 - **Add tasks the easy way.** Type or speak naturally: *"Gym at 6pm tomorrow"*. You can even say several tasks in one sentence.
 - **Smart add (AI).** Tap the microphone and say a whole sentence like *"Tomorrow gym at 6pm, call mom after that and buy milk Friday morning"*. An AI splits it into separate tasks with the right days and times, and you confirm them before they are saved. You can also change a task by sentence, like *"change check Claude to 5pm"*, cancel or delete one (*"cancel the gym"*), mark one done (*"I washed the car"*), or raise or lower its priority (*"raise the priority of check Claude"*). Changes update the existing task instead of adding a new one. Optional, and it falls back to the built-in parser when it is off or offline. When the phone has no connection at all (no Wi-Fi and no cellular), a small notice asks you to connect so Smart add can work.
-- **Swipe to act.** Swipe left to finish a task. Swipe right to pin it to the top of the day (swipe right again to unpin). Hold a pinned task and drag it to change the order. A quick flick is enough, and the colour behind the card shows what will happen.
+- **Swipe to act.** Swipe left to finish a task. Swipe right to pin it to the top of the day (swipe right again to unpin). Hold a pinned task, or one without a time, and drag it to change the order. A quick flick is enough, and the colour behind the card shows what will happen.
 - **Tap a task to edit it.** Change the time, add notes, make it repeat, or pick a category.
 - **Reminders and alarms.** An alarm card with a chime appears when a task is due.
 - **Alerts when the app is closed.** Optional push notifications (see [Alerts](#alerts-when-the-app-is-closed)).
@@ -156,7 +156,7 @@ docs/                 install guide pictures and PDF
 
 - **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
 - **Import links from other tools:** `https://1811000.github.io/Daily-Joy/#import=<token>`, where `<token>` is the base64url (no padding) of the UTF-8 JSON array of tasks, for example `[{"Id":"ext-1","Title":"Dentist","Date":"2026-12-12","Time":"10:00"}]`. Fields: `Title` (required), `Date` (`YYYY-MM-DD`, default today), `Time` (`HH:MM`, 24h), `Category` (`general`, `work`, `home`, `health`, `shopping`, `learning` or `fun`), `Priority` (0 low, 1 normal, 2 high), `Notes`, `Done`, and `Id` (letters, digits, `-` and `_`, up to 64). A task whose `Id` is already on the phone is updated, not duplicated. The app's own links gzip the JSON first; the receiver spots the gzip header and accepts both. The app always asks before importing.
-- **Releasing an update:** change `VERSION` in `sw.js` and `APP_VERSION` in `app.js` to the same new name (for example `dailyjoy-v26ch` to `dailyjoy-v26ci`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
+- **Releasing an update:** change `VERSION` in `sw.js` and `APP_VERSION` in `app.js` to the same new name (for example `dailyjoy-v26ci` to `dailyjoy-v26cj`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
 - **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
 
 ---
