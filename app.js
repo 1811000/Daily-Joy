@@ -9,7 +9,7 @@
 
   // Alerts when the app is closed. Fill these in after deploying push-server (see push-server\README.md).
   // PUSH_SERVER must also be set to the same address in sw.js.
-  var APP_VERSION = 'dailyjoy-v26cj';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
+  var APP_VERSION = 'dailyjoy-v26ck';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
   var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
   var VAPID_PUBLIC = 'BPUNVuOyD3rhnzWltsrevil4lK-XCImho4chO5_s5x09Hoa6nQ912ocNqgDUwv-nq02kIBVKrMMW9muxHi-Z-yI';
   var PUSHON = 'dailyjoy.push';
@@ -128,6 +128,11 @@
     var links = linkPills(words.join('\n')), spot = A && !/(?:maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google|google\.[a-z.]+\/maps|maps\.apple)/i.test(words.join(' ')) ? A.place(noLinks(words[0]).trim(), noLinks(words[1])) : '';   // a map link of your own is better than a search
     if (spot) html += '<a class="tag t-link t-map" href="https://www.google.com/maps/search/?api=1&amp;query=' + esc(encodeURIComponent(spot)) + '" target="_blank" rel="noopener noreferrer" draggable="false" aria-label="Map: ' + esc(spot) + '">📍 <span>' + esc(spot) + '</span></a>';
     return html + links;
+  }
+  // "Call Mona" without a number yet: a button to add one from the contacts.
+  function numberPill(t) {
+    var A = window.DJActs;
+    return A && A.whom(t.Title) && !A.phones(wordsOf(t).slice(0, 2).map(noLinks).join('\n')).length ? '<button type="button" class="tag t-link t-call t-num">👤 Add number</button>' : '';
   }
   // The first line of the notes, without the addresses that get a button of their own.
   function noteLine(s) {
@@ -687,7 +692,7 @@
     }
     if (t.Nag && !t.Done && t.Time) info.push('<span aria-label="Keeps reminding">🔔</span>');
     var note = noteLine(t.Notes);
-    if (!t.Done) meta += actPills(t);
+    if (!t.Done) meta += numberPill(t) + actPills(t);
     return '<article class="task' + (t.Done ? ' done' : topIds[t.Id] ? ' pinned' : t.Time ? '' : ' loose') + '" data-id="' + t.Id + '" style="--cc:' + c.color + '">' +
       '<button type="button" class="check" aria-label="' + (t.Done ? 'Mark not done' : 'Mark done') + '"></button>' +
       '<div class="t-body"><div class="t-title">' + esc(tidy(t.Title)) + '</div>' +
@@ -3002,6 +3007,52 @@
     });
   }
 
+  // Adds a phone number to a "Call …" task. A web app can't open the contacts by itself on an iPhone, but the phone offers
+  // them above the keyboard for a name and number form (AutoFill Contact). Where the browser does have a picker, it gets a button.
+  function contactSheet(id, back) {
+    var t = find(id), who = t && window.DJActs && DJActs.whom(t.Title); if (!who) return;
+    var can = !!(navigator.contacts && navigator.contacts.select && window.ContactsManager);
+    openSheet('<h2>📞 ' + (who.name ? 'Call ' + esc(who.name) : 'Who do you want to call?') + '</h2>' +
+      '<form id="ctForm" autocomplete="on" novalidate>' +
+      (can ? '<button type="button" class="btn soft cal-btn ct-pick" id="ctPick">👤 Choose from contacts</button>' :
+        '<p class="ct-how">Tap the number box, then above the keyboard tap <b>AutoFill Contact</b> and <b>Other Contact</b>.</p>') +
+      '<label class="ct-l" for="ctTel">Number</label><input class="field" type="tel" inputmode="tel" id="ctTel" name="tel" autocomplete="tel" maxlength="40" placeholder="010 1234 5678">' +
+      '<div class="seg wrap ct-nums" id="ctNums" hidden></div>' +
+      '<label class="ct-l" for="ctName">Name</label><input class="field" type="text" id="ctName" name="name" autocomplete="name" maxlength="60" placeholder="' + esc(who.name || 'Name') + '">' +
+      '<p class="muted ct-note" id="ctNote" role="status">' + (can ? '' : 'Not there? Hold your finger on the number box, then tap AutoFill and Contacts.') + '</p>' +
+      '<div class="sheet-actions"><button type="button" class="btn soft" id="ctBack">' + (back ? '‹ Back' : 'Cancel') + '</button><button type="submit" class="btn primary">Save number</button></div></form>', function () {
+      var tel = $('ctTel'), nm = $('ctName'), note = $('ctNote');
+      function leave() { if (back) editSheet(id); else closeSheet(); }
+      $('ctBack').onclick = leave;
+      if (can) $('ctPick').onclick = function () {
+        navigator.contacts.select(['name', 'tel'], { multiple: false }).then(function (r) {
+          var c = r && r[0]; if (!c || !$('ctTel')) return;
+          var nums = (c.tel || []).filter(function (n, i, all) { return n && all.indexOf(n) === i; }).slice(0, 6), box = $('ctNums');
+          if (c.name && c.name[0]) nm.value = c.name[0];
+          tel.value = nums[0] || ''; note.textContent = nums.length ? '' : 'This contact has no number.';
+          box.hidden = nums.length < 2;
+          box.innerHTML = nums.map(function (n, i) { return '<button type="button" class="' + (i ? '' : 'on') + '">' + esc(n) + '</button>'; }).join('');
+          box.querySelectorAll('button').forEach(function (b, i) { b.onclick = function () { tel.value = nums[i]; box.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); }); }; });
+        }).catch(function () { if ($('ctNote')) note.textContent = 'The contacts did not open. You can type the number.'; });
+      };
+      $('ctForm').onsubmit = function (e) {
+        e.preventDefault();
+        var x = find(id), p = DJActs.phones('call ' + tel.value.replace(/[()]/g, ' ').trim().replace(/^(?:\+|00)20[\s-]*0?\s*(?=\d)/, '+20 '))[0]; if (!x) { closeSheet(); return; }
+        if (!p) { note.textContent = tel.value.trim() ? 'That number does not look complete. A number from abroad needs its country code, like +44.' : 'Add a number first.'; tel.focus(); return; }
+        var name = nm.value.replace(/\s+/g, ' ').trim() || who.name, line = 'Phone: ' + p.show + (name ? ' · ' + name : ''), notes = (x.Notes ? x.Notes.replace(/\s+$/, '') + '\n' : '') + line;
+        if (notes.length > 5000) { note.textContent = 'The notes of this task are full.'; return; }
+        tel.blur(); nm.blur();
+        withUndo('Number added 📞', function () {
+          x.Notes = notes;
+          if (who.word && name) x.Title = (x.Title.slice(0, who.at) + name + x.Title.slice(who.at + who.word.length)).slice(0, 500);   // "Call someone" becomes "Call Mona"
+          applyRepeatEdit(x, x.Repeat, x.Date);
+        });
+        leave();
+      };
+      if (!can) tel.focus();   // the keyboard opens at once, with AutoFill Contact above it
+    });
+  }
+
   function editSheet(id) {
     var t = find(id); if (!t) return;
     var d = { Date: t.Date, Time: t.Time, Priority: t.Priority, Category: t.Category, Repeat: t.Repeat, Top: t.Top, Nag: t.Nag, Emoji: t.Emoji, Photo: t.Photo,
@@ -3058,7 +3109,8 @@
         if (d.Nag && d.Time) a.push('🔔 Reminding');
         $('eMoreTxt').textContent = a.length ? a.join(' · ') : 'Priority, repeat, checklist, notes';
       }
-      function showActs() { $('eActs').innerHTML = actPills({ Title: $('eTitle').value, Notes: $('eNotes').value, Items: d.Items }); }
+      function showActs() { var w = { Title: $('eTitle').value, Notes: $('eNotes').value, Items: d.Items }; $('eActs').innerHTML = (t.Done ? '' : numberPill(w)) + actPills(w); }
+      $('eActs').onclick = function (e) { if (e.target.closest('.t-num')) { commit(true); sheetFlush = null; contactSheet(id, true); } };
       $('eNotes').oninput = function () { moreText(); showActs(); };
       $('eTitle').addEventListener('input', showActs);
       noteLinks($('eNotes')); showActs();
@@ -4995,6 +5047,7 @@
     if (e.target.closest('a')) return;   // a link in the notes: the phone opens it
     if (e.target.closest('.check')) toggle(card.dataset.id, card);
     else if (e.target.closest('.t-basket')) basketTap(card.dataset.id);
+    else if (e.target.closest('.t-num')) contactSheet(card.dataset.id);
     else if (e.target.closest('.t-steps')) { stepsOpen[card.dataset.id] = !stepsOpen[card.dataset.id]; stepsFresh = card.dataset.id; render(); stepsFresh = ''; }
     else if (e.target.closest('.st-tick')) stepTap(card.dataset.id, +e.target.closest('.st-tick').dataset.i);
     else if (e.target.closest('.st-box')) return;   // between two steps: not a tap on the task
