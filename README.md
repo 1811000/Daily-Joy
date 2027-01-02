@@ -17,7 +17,7 @@ A free to-do app and reminder that installs on your iPhone Home Screen. No App S
 ## What it does
 
 - **Add tasks the easy way.** Type or speak naturally: *"Gym at 6pm tomorrow"*. You can even say several tasks in one sentence.
-- **Smart add (AI).** Tap the microphone and say a whole sentence like *"Tomorrow gym at 6pm, call mom after that and buy milk Friday morning"*. An AI splits it into separate tasks with the right days and times, and you confirm them before they are saved. You can also change a task by sentence, like *"change check Claude to 5pm"*, cancel or delete one (*"cancel the gym"*), mark one done (*"I washed the car"*), or raise or lower its priority (*"raise the priority of check Claude"*). Changes update the existing task instead of adding a new one. Optional, and it falls back to the built-in parser when it is off or offline. When the phone has no connection at all (no Wi-Fi and no cellular), a small notice asks you to connect so Smart add can work.
+- **Smart add (AI).** Tap the microphone and say a whole sentence like *"Tomorrow gym at 6pm, call mom after that and buy milk Friday morning"*. An AI splits it into separate tasks with the right days and times (Arabic or English, it finds out by itself), and you confirm them before they are saved. You can also change a task by sentence, like *"change check Claude to 5pm"*, cancel or delete one (*"cancel the gym"*), mark one done (*"I washed the car"*), or raise or lower its priority (*"raise the priority of check Claude"*). Changes update the existing task instead of adding a new one. Optional, and it falls back to the built-in parser when it is off or offline. When the phone has no connection at all (no Wi-Fi and no cellular), a small notice asks you to connect so Smart add can work.
 - **Swipe to act.** Swipe left to finish a task. Swipe right to pin it to the top of the day (swipe right again to unpin). Hold a pinned task, or one without a time, and drag it to change the order. A quick flick is enough, and the colour behind the card shows what will happen.
 - **Tap a task to edit it.** Change the time, add notes, make it repeat, or pick a category.
 - **Reminders and alarms.** An alarm card with a chime appears when a task is due.
@@ -130,7 +130,7 @@ The server code is in [`push-server/`](push-server/). Follow [push-server/README
 
 ## Good to know
 
-- **Privacy:** tasks are stored on your phone only. If you turn on alerts, the server sees just the reminder titles and times for your own phone, and nothing else. Typed tasks always use the built-in parser on your phone. With Smart add on, the sentence you speak with the microphone, plus the titles and times of up to 30 of your open tasks (so it can tell when you are changing one), are sent through the server to an AI model to be understood, and are not stored. You can turn Smart add off in the menu.
+- **Privacy:** tasks are stored on your phone only. If you turn on alerts, the server sees just the reminder titles and times for your own phone, and nothing else. Typed tasks always use the built-in parser on your phone. With Smart add on, the recording of the sentence you speak with the microphone, plus the titles and times of up to 30 of your open tasks (so it can tell when you are changing one), are sent through the server to an AI model to be understood, and are not stored. You can turn Smart add off in the menu.
 - **iPhone limits:** iOS does not allow buttons inside notifications, widgets, or vibration from web apps. Sounds play only after you have touched the screen.
 - **Updates:** when a new version is published, the app updates itself: it checks when you open it, when you come back to it and every few minutes. It never does so while you are typing or have a window open; then it waits, and shows "A new version is ready" with a Refresh button. You can also use Menu > Check for updates. Your tasks stay.
 - **Moving to a new phone:** use Menu > Export (copy the code or share the link), then Menu > Import on the new phone. Open a transfer link inside the Home Screen app; if it opens in the browser, the app offers to copy the code instead. The backup holds your tasks and repeats, your Someday ideas, your Dreams done history, and your level, badges and theme. Photos on tasks are only in the file (Export > Save a file), because a code or link would get too long. Importing it on the new phone restores them, and never lowers your progress.
@@ -144,6 +144,7 @@ index.html            the page
 app.js                all the app logic
 emoji.js              the words behind each task's automatic picture (English and Arabic)
 companion.js          the drawn companion, its hats and its rooms
+hear.js               the microphone: records a sentence and lets the server turn it into words
 actions.js            finds phone numbers and places in a task, and splits a pasted list into steps
 styles.css            the look
 sw.js                 service worker (offline, updates, push)
@@ -156,7 +157,7 @@ docs/                 install guide pictures and PDF
 
 - **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
 - **Import links from other tools:** `https://1811000.github.io/Daily-Joy/#import=<token>`, where `<token>` is the base64url (no padding) of the UTF-8 JSON array of tasks, for example `[{"Id":"ext-1","Title":"Dentist","Date":"2026-12-12","Time":"10:00"}]`. Fields: `Title` (required), `Date` (`YYYY-MM-DD`, default today), `Time` (`HH:MM`, 24h), `Category` (`general`, `work`, `home`, `health`, `shopping`, `learning` or `fun`), `Priority` (0 low, 1 normal, 2 high), `Notes`, `Done`, and `Id` (letters, digits, `-` and `_`, up to 64). A task whose `Id` is already on the phone is updated, not duplicated. The app's own links gzip the JSON first; the receiver spots the gzip header and accepts both. The app always asks before importing.
-- **Releasing an update:** change `VERSION` in `sw.js` and `APP_VERSION` in `app.js` to the same new name (for example `dailyjoy-v26co` to `dailyjoy-v26cp`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
+- **Releasing an update:** change `VERSION` in `sw.js` and `APP_VERSION` in `app.js` to the same new name (for example `dailyjoy-v26cp` to `dailyjoy-v26cq`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
 - **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
 
 ---
