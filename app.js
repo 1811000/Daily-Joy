@@ -9,7 +9,7 @@
 
   // Alerts when the app is closed. Fill these in after deploying push-server (see push-server\README.md).
   // PUSH_SERVER must also be set to the same address in sw.js.
-  var APP_VERSION = 'dailyjoy-v26cq';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
+  var APP_VERSION = 'dailyjoy-v26cr';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
   var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
   var VAPID_PUBLIC = 'BPUNVuOyD3rhnzWltsrevil4lK-XCImho4chO5_s5x09Hoa6nQ912ocNqgDUwv-nq02kIBVKrMMW9muxHi-Z-yI';
   var PUSHON = 'dailyjoy.push';
@@ -2812,7 +2812,7 @@
       case 'more': return [a, '⚙️', 'More settings', 'Name, voice, tour'];
       case 'alarm': return [a, alarmOn ? '🔔' : '🔕', 'In-app alarm', alarmOn ? 'On' : 'Off'];
       case 'push': return [a, pushOn ? '🔔' : '🔕', 'Alerts when closed', pushOn ? 'On' : 'Off'];
-      case 'brief': return [a, '☀️', 'Morning briefing', lsGet(BRIEF) ? timeDisp(lsGet(BRIEF)) : 'Off'];
+      case 'brief': return [a, '☀️', 'Morning briefing', lsGet(BRIEF) ? timeDisp(lsGet(BRIEF)) : briefOnOpen() ? 'On opening' : 'Off'];
       case 'wrap': return [a, '🌙', 'Evening wrap-up', lsGet(WRAP) ? timeDisp(lsGet(WRAP)) : 'Off'];
       case 'sound': return [a, '🎵', 'Alarm sound', chimeNow().n];
       case 'export': return [a, '📤', 'Export', 'Code, link or file'];
@@ -4494,6 +4494,8 @@
     var html = '<h2>' + (isB ? '☀️ Morning briefing' : '🌙 Evening wrap-up') + '</h2>' +
       '<p class="muted">' + (isB ? 'A morning card like “5 tasks today, first one at 9:00”.' : 'An evening card showing how your day went, with “Move them to tomorrow?”.') +
       ' It opens in the app when the time comes, or when you tap the notification. Turn on <b>Alerts when closed</b> in Options to get the notification.</p>' +
+      (isB ? '<p class="muted ts-h" id="tsOpenH">When I first open the app in the morning</p><div class="seg" id="tsOpen" role="group" aria-labelledby="tsOpenH">' +
+        '<button type="button" data-v="1">Show it</button><button type="button" data-v="0">Don’t</button></div><p class="muted ts-h">And at this time</p>' : '') +
       '<div class="seg" id="tsOpts">' + opts.map(function (o) { return '<button type="button" data-v="' + o + '">' + timeDisp(o) + '</button>'; }).join('') +
       '<button type="button" data-v="">Off</button></div>' +
       '<div class="row" style="margin-top:10px"><span class="muted">Or pick a time</span><input class="field" type="time" id="tsTime" aria-label="Time"></div>' +
@@ -4509,14 +4511,24 @@
       }
       s.querySelectorAll('#tsOpts button').forEach(function (b) { b.onclick = function () { set(b.dataset.v); }; });
       $('tsTime').onchange = function () { set(this.value || ''); };
+      function showOpen() {
+        s.querySelectorAll('#tsOpen button').forEach(function (b) {
+          var on = (b.dataset.v === '1') === briefOnOpen();
+          b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+        });
+      }
+      s.querySelectorAll('#tsOpen button').forEach(function (b) { b.onclick = function () { lsSet(BRIEFOPEN, b.dataset.v); showOpen(); }; });
+      showOpen();
       $('tsDone').onclick = closeSheet;
       show();
     });
   }
 
-  // Morning briefing card. It opens when you tap the briefing notification, and by itself when the briefing time
-  // comes while the app is open (or when you open the app within a few hours after it).
-  var BRIEFSHOWN = 'dailyjoy.briefShown';
+  // Morning briefing card. It opens when you tap the briefing notification, by itself the first time the app is opened
+  // in the morning (4:00 to 12:00), and again when the briefing time comes (or within a few hours after it).
+  // BRIEFSHOWN = the day and time it was last shown, "2027-01-02 07:40" (older versions saved only the day).
+  var BRIEFSHOWN = 'dailyjoy.briefShown', BRIEFOPEN = 'dailyjoy.briefOpen';
+  function briefOnOpen() { return lsGet(BRIEFOPEN) !== '0'; }
   function briefInfo() {
     var tk = key(today()), mk = tk.slice(0, 7);
     var open = tasksOn(tk).filter(function (t) { return !t.Done; }).sort(function (a, b) {
@@ -4529,19 +4541,21 @@
     };
   }
   function briefDue() {
-    var b = lsGet(BRIEF);
-    if (!b || lsGet(BRIEFSHOWN) === key(today())) return false;
-    var at = atTime(today(), b), n = Date.now();
+    if (!tasks.length && !someday.length) return false;
+    var b = lsGet(BRIEF), s = (lsGet(BRIEFSHOWN) || '').split(' '), shown = s[0] === key(today()), n = Date.now(), h = new Date().getHours();
+    if (!shown && briefOnOpen() && h >= 4 && h < 12) return true;
+    if (!b) return false;
+    var at = atTime(today(), b);
     if (n < at || n > at + 6 * 3600000) return false;
-    var i = briefInfo();
-    return !!(i.open.length || i.late || i.sd);
+    // Seen less than half an hour before its time: that was it, don't show the same card twice in a row.
+    return !shown || !!s[1] && atTime(today(), s[1]) < at - 30 * 60000;
   }
   // One task line in the morning and evening cards
   function dayRow(t) {
     return '<li style="--cc:' + cat(t.Category).color + '"><span>' + picMini(t) + ' ' + esc(tidy(t.Title)) + (t.Priority === 2 ? ' 🔥' : '') + '</span>' + (t.Time ? '<b>' + esc(timeDisp(t.Time)) + '</b>' : '') + '</li>';
   }
   function briefSheet() {
-    lsSet(BRIEFSHOWN, key(today()));
+    lsSet(BRIEFSHOWN, key(today()) + ' ' + pad(new Date().getHours()) + ':' + pad(new Date().getMinutes()));
     var i = briefInfo(), n = i.open.length, st = streakCount();
     var html = '<h2>☀️ ' + (new Date().getHours() < 12 ? 'Good morning' : 'Hello') + (myName() ? ', ' + esc(myName()) : '') + '</h2>';
     if (n) {
