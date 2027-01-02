@@ -9,7 +9,7 @@
 
   // Alerts when the app is closed. Fill these in after deploying push-server (see push-server\README.md).
   // PUSH_SERVER must also be set to the same address in sw.js.
-  var APP_VERSION = 'dailyjoy-v26cp';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
+  var APP_VERSION = 'dailyjoy-v26cq';   // the same as VERSION in sw.js: tells an open page whether a new version is newer than itself
   var PUSH_SERVER = 'https://dailyjoy-push.asser1811.workers.dev';
   var VAPID_PUBLIC = 'BPUNVuOyD3rhnzWltsrevil4lK-XCImho4chO5_s5x09Hoa6nQ912ocNqgDUwv-nq02kIBVKrMMW9muxHi-Z-yI';
   var PUSHON = 'dailyjoy.push';
@@ -1104,15 +1104,15 @@
   // Shown once, before the first microphone use. "Keep it on" and "Turn it off" both start the microphone afterwards.
   function smartNoteSheet() {
     var html = '<h2>✨ Smart add</h2>' +
-      '<p class="muted">When you use the microphone, the sentence you say is sent to an AI to be understood and split into tasks. ' +
+      '<p class="muted">When you use the microphone, the recording of your sentence is sent to an AI that turns it into words and splits it into tasks. ' +
       'To tell when you are changing a task, it also gets the titles and times of up to 30 of your open tasks. Nothing is stored. ' +
       'Typed tasks never leave your phone.</p>' +
       '<p class="muted">You can turn Smart add off any time in the menu. Then the microphone only uses the built-in parser on your phone.</p>' +
       '<div class="sheet-actions"><button type="button" class="btn primary" id="snOn">Got it</button>' +
       '<button type="button" class="btn" id="snOff">Turn Smart add off</button></div>';
     openSheet(html, function () {
-      $('snOn').onclick = function () { lsSet(SMARTNOTE, '1'); closeSheet(); voiceAdd(); };
-      $('snOff').onclick = function () { lsSet(SMARTNOTE, '1'); lsSet(SMART, '0'); closeSheet(); say('Smart add is off. The built-in parser is used 👍'); voiceAdd(); };
+      $('snOn').onclick = function () { lsSet(SMARTNOTE, '2'); closeSheet(); voiceAdd(); };
+      $('snOff').onclick = function () { lsSet(SMARTNOTE, '2'); lsSet(SMART, '0'); closeSheet(); say('Smart add is off. The built-in parser is used 👍'); voiceAdd(); };
     });
   }
   // Open (not done, not repeating) tasks, nearest first: the AI may say "I will pick up mom at 6" and change one of them.
@@ -1275,20 +1275,25 @@
     });
   }
   // The iPhone's voice typing can go deaf after its first use (iOS 27, WebKit bug 321436): it listens, hears nothing, and
-  // sometimes never says that it ended. So the app ends the session itself, and says what helps: only a full restart does.
-  var voiceWorked = false;
+  // sometimes never says that it ended. So with Smart add on, the app records the sentence itself (hear.js) and the server turns
+  // it into words. The phone's voice typing is only for when that is off or out of reach; there, only a full restart helps.
+  var voiceWorked = false, hearFails = 0;
+  function canHear() {
+    return !!(window.DJHear && DJHear.ready && PUSH_SERVER && smartOn() && hearFails < 2 && navigator.onLine !== false && /^(?:$|ar|en)/i.test(lsGet(LANG) || ''));   // the server knows Arabic and English
+  }
   function voiceAdd() {
-    if (!SR) { say('Voice isn’t supported in this browser. Use the 🎤 on your keyboard instead.'); return; }
+    if (!SR && !listening && !canHear()) { say('Voice isn’t supported in this browser. Use the 🎤 on your keyboard instead.'); return; }
     // Tapping the mic again while it listens cancels: what you said is thrown away and nothing is added.
     if (listening) { rec.cancelled = true; try { rec.abort(); } catch (e) { try { rec.stop(); } catch (e2) {} } rec.finish(); return; }
     // First time Smart add would be used: say plainly what is sent, once.
-    if (smartOn() && PUSH_SERVER && !lsGet(SMARTNOTE)) { smartNoteSheet(); return; }
+    if (smartOn() && PUSH_SERVER && lsGet(SMARTNOTE) !== '2') { smartNoteSheet(); return; }
     // Show the words in the add bar you can see: the bottom one when it has slid up, else the top one.
     var input = $('stickyAdd').classList.contains('show') ? $('stickyTitle') : $('newTitle'), prev = input.value, heard = '', full = '';
-    try { rec = new SR(); } catch (e) { say('Voice isn’t available here 🎙️'); return; }
+    var own = !canHear();   // the phone's own voice typing
+    try { rec = own ? new SR() : new DJHear({ url: PUSH_SERVER + '/hear', code: phoneCode, language: (lsGet(LANG) || '').slice(0, 2).toLowerCase() }); } catch (e) { say('Voice isn’t available here 🎙️'); return; }
     var me = rec, over = false, told = false;
     // Reminder sounds leave the sound system on; let go of it so it can't be in the way of the microphone.
-    try { if (audio && audio.state === 'running' && !alarmShowing) audio.suspend(); } catch (e) {}
+    try { if (audio && (!own || audio.state === 'running') && !alarmShowing) { clearTimeout(webChime.t); audio.suspend(); } } catch (e) {}
     rec.lang = voiceLang();
     rec.interimResults = true;
     rec.continuous = false;
@@ -1298,9 +1303,11 @@
     var quiet = null;
     function stopSoon(ms) {
       clearTimeout(quiet);
+      if (!own) return;   // the recorder hears by itself when you go quiet
       quiet = setTimeout(function () { try { me.stop(); } catch (e) {} quiet = setTimeout(me.finish, 1500); }, ms);
     }
     rec.onstart = function () { say('Listening… say it like “Gym at 6pm tomorrow”. Tap ✕ to cancel 🎙️'); stopSoon(7000); };
+    rec.onsend = function () { if (!over) say('✨ Got it, one moment…', null, 20000); };
     rec.onresult = function (e) {
       if (over) return;
       var interim = '';
@@ -1315,6 +1322,11 @@
     rec.onerror = function (e) {
       if (over || e.error === 'aborted' || e.error === 'no-speech') return;   // finish() tells about hearing nothing
       told = true;
+      if (!own && e.error !== 'not-allowed') {
+        hearFails = e.error === 'closed' ? 2 : hearFails + 1;
+        say(navigator.onLine === false ? 'Voice needs the internet. Try again when you’re online.' : 'I couldn’t hear that just now. Tap 🎤 and say it once more.', null, 4000);
+        return;
+      }
       say(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Microphone is blocked. Allow it for Daily Joy in Settings.'
         : 'Voice didn’t work this time. Try again 🎙️');
     };
@@ -1323,10 +1335,10 @@
       over = true; clearTimeout(quiet);
       listening = false; setMic(false);
       if (me.cancelled) { input.value = prev; say('Cancelled. Nothing was added.'); return; }
-      if (full) { voiceWorked = true; input.value = ''; smartAdd(full, false); return; }
+      if (full) { if (own) voiceWorked = true; else hearFails = 0; input.value = ''; smartAdd(full, false); return; }
       input.value = prev;
       if (told) return;
-      if (voiceWorked && /iphone|ipad|ipod/i.test(navigator.userAgent)) say('The iPhone’s voice typing got stuck. Close Daily Joy fully and open it again, or use the 🎤 on your keyboard.', null, 8000);
+      if (own && voiceWorked && /iphone|ipad|ipod/i.test(navigator.userAgent)) say('The iPhone’s voice typing got stuck. Close Daily Joy fully and open it again, or use the 🎤 on your keyboard.', null, 8000);
       else say('Didn’t hear anything. Tap 🎤 and try again.', null, 3500);
     };
     listening = true; setMic(true);
@@ -1334,6 +1346,11 @@
     try { rec.start(); }
     catch (e) { over = true; clearTimeout(quiet); listening = false; setMic(false); input.value = prev; say('Voice didn’t start. Try again 🎙️'); }
   }
+
+  // Leaving the app turns the microphone off and throws the recording away.
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden && listening && window.DJHear && rec instanceof DJHear && !rec.wait) { rec.cancelled = true; rec.abort(); rec.finish(); }
+  });
 
   function toggle(id, el) {
     var t = find(id); if (!t) return;
