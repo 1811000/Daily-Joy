@@ -30,7 +30,7 @@ A free to-do app and reminder that installs on your iPhone Home Screen. No App S
 - **Send to Basket Joy.** One tap on a shopping task puts its items on the Basket Joy list, through the server. The first tap asks for the code from Basket Joy; the list can also be copied.
 - **Your Joy.** Finish tasks to earn XP, level up, collect badges and grow a little companion that cheers you on. It grows up at levels 3, 6 and 10, and earns hats and rooms on the way. A new level pops up with a big celebration card and confetti; a new badge shows as a small message at the bottom.
 - **Themes.** Seven colour themes (Candy, Ocean, Forest, Sunset, Lavender, Mono and Christmas), each with light and dark.
-- **Daily rhythm.** A morning briefing card (today's tasks, what is overdue, Someday ideas) and an evening wrap-up card (how the day went). Both open in the app at their time, or when you tap the notification, plus a weekly recap.
+- **Daily rhythm.** A morning briefing card (today's tasks, what is overdue, Someday ideas) and an evening wrap-up card (how the day went). The briefing opens the first time you open the app each morning (4:00 to 12:00, can be turned off) and again at the time you set; the wrap-up opens at its time. Tapping the notification opens them too, plus a weekly recap.
 - **Friendly start.** A welcome screen asks for your name, then a short tour shows the basics. You can replay it any time from the menu.
 - **Bottom bar.** Today, Coming up, Someday and Your Joy are one tap away.
 - **Text size.** Normal, Large or Extra large in Menu > Themes and text size.
@@ -157,7 +157,7 @@ docs/                 install guide pictures and PDF
 
 - **Publishing:** upload the app files to the repo root. GitHub Pages serves them at https://1811000.github.io/Daily-Joy/.
 - **Import links from other tools:** `https://1811000.github.io/Daily-Joy/#import=<token>`, where `<token>` is the base64url (no padding) of the UTF-8 JSON array of tasks, for example `[{"Id":"ext-1","Title":"Dentist","Date":"2026-12-12","Time":"10:00"}]`. Fields: `Title` (required), `Date` (`YYYY-MM-DD`, default today), `Time` (`HH:MM`, 24h), `Category` (`general`, `work`, `home`, `health`, `shopping`, `learning` or `fun`), `Priority` (0 low, 1 normal, 2 high), `Notes`, `Done`, and `Id` (letters, digits, `-` and `_`, up to 64). A task whose `Id` is already on the phone is updated, not duplicated. The app's own links gzip the JSON first; the receiver spots the gzip header and accepts both. The app always asks before importing.
-- **Releasing an update:** change `VERSION` in `sw.js` and `APP_VERSION` in `app.js` to the same new name (for example `dailyjoy-v26cp` to `dailyjoy-v26cq`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
+- **Releasing an update:** change `VERSION` in `sw.js` and `APP_VERSION` in `app.js` to the same new name (for example `dailyjoy-v26cq` to `dailyjoy-v26cr`) so phones pick up the new copy. Keep `app.js` saved with Windows (CRLF) line endings and no BOM.
 - **Test locally:** serve the folder with any static server and open it in a browser. Service workers need `localhost` or HTTPS.
 
 ---

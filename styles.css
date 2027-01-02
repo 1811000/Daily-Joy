@@ -517,6 +517,7 @@ textarea.field { resize: vertical; min-height: 84px; }
 .tr-wipe { display: block; width: 100%; margin-top: 10px; }
 .tr-wipe.armed { background: var(--danger); color: #fff; }
 .muted { color: var(--sub); font-size: calc(13.5px * var(--fs)); }
+.ts-h { margin: 14px 0 6px; color: var(--text); font-weight: 700; }
 /* Search sheet */
 #srOut .section-h { margin-top: 14px; }
 .sr-row { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; margin-top: 8px; padding: 10px 12px 10px 16px; border-radius: 14px; background: var(--soft); text-align: left; overflow: hidden; color: var(--text); }
